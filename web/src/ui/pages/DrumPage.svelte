@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getContext, onMount } from 'svelte';
-  import { DRUM_ROWS, KITS, STEPS_PER_BAR, drumSoundGroups, type DrumBars } from '../../drums/catalog';
+  import { DRUM_PITCH_LIMIT, DRUM_ROWS, KITS, STEPS_PER_BAR, drumNoteName, drumSoundGroups, drumSoundNotes, type DrumBars } from '../../drums/catalog';
   import { PARAMS, PARAM_ID } from '../../gen/params';
   import { toNorm, toPlain } from '../../state/param-math';
   import type { Synth } from '../../synth';
@@ -10,6 +10,7 @@
   const synth = getContext<Synth>('synth');
   const drums = synth.drums;
   const tempo = PARAMS[PARAM_ID['global.bpm']];
+  const pitchSteps = Array.from({ length: 2 * DRUM_PITCH_LIMIT + 1 }, (_, step) => step - DRUM_PITCH_LIMIT);
   let bpm = $state(toPlain(tempo, synth.bank.get(tempo.id)));
   let width = $state(0);
   let bar = $state(0);
@@ -180,6 +181,7 @@
     {/if}
     {#each DRUM_ROWS as track, row (track.name)}
       {@const percent = `${Math.round($drums.laneVolumes[row] * 100)}%`}
+      {@const note = drumSoundNotes[$drums.sounds[row]]}
       <div class="sound">
         <label>{track.name}
           <select aria-label={`${track.name} sound`} value={$drums.sounds[row]} onchange={(e) => {
@@ -194,12 +196,25 @@
           </select>
         </label>
         <button aria-label={`Audition ${track.name}`} onclick={() => void audition(row).catch(() => {})}>Preview</button>
-        <label class="lane-volume">
-          <span>Volume</span>
-          <TouchRange aria-label={`${track.name} volume`} aria-valuetext={percent} min="0" max="1" step="0.01"
-            value={$drums.laneVolumes[row]} oninput={(e) => drums.setLaneVolume(row, e.currentTarget.valueAsNumber)} />
-          <span class="level" aria-hidden="true">{percent}</span>
-        </label>
+        <div class="lane-mix">
+          <label class="lane-volume">
+            <span>Volume</span>
+            <TouchRange aria-label={`${track.name} volume`} aria-valuetext={percent} min="0" max="1" step="0.01"
+              value={$drums.laneVolumes[row]} oninput={(e) => drums.setLaneVolume(row, e.currentTarget.valueAsNumber)} />
+            <span class="level" aria-hidden="true">{percent}</span>
+          </label>
+          <label class="lane-pitch">
+            <span>Pitch</span>
+            <select aria-label={`${track.name} pitch`} value={String($drums.lanePitches[row])} onchange={(e) => {
+              drums.setLanePitch(row, Number(e.currentTarget.value));
+              if (!playing) void audition(row).catch(() => {});
+            }}>
+              {#each pitchSteps as step (step)}
+                <option value={String(step)}>{step > 0 ? '+' : ''}{step} st{note === undefined ? '' : ` · ${drumNoteName(note + step)}`}</option>
+              {/each}
+            </select>
+          </label>
+        </div>
       </div>
     {/each}
     <a class="credits" href={`${import.meta.env.BASE_URL}drums/credits.html`} target="_blank" rel="noreferrer">Sample credits and license</a>
@@ -249,7 +264,9 @@
   .sound { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 5px 7px; max-width: 390px; padding-block: 7px; }
   .sound + .sound { border-block-start: 1px solid var(--line); }
   .sound label { display: grid; min-width: 0; gap: 3px; font-size: 11px; }
-  .sound .lane-volume { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr) 4ch; align-items: center; gap: 7px; }
+  .lane-mix { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 9px; }
+  .sound .lane-volume { grid-template-columns: auto minmax(0, 1fr) 4ch; align-items: center; gap: 5px; }
+  .sound .lane-pitch { grid-template-columns: auto auto; align-items: center; gap: 5px; }
   .level { text-align: end; font-family: var(--font-num); }
   .credits { display: inline-block; margin-block: 6px 2px; color: var(--accent); font-size: 11px; }
 </style>

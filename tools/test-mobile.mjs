@@ -516,14 +516,19 @@ try {
         }
         if (id === 'dubstep') {
           assert.equal(await snare.inputValue(), 'synth-brostep-snare');
+          const pitch = drummer.getByLabel('Kick pitch', { exact: true });
+          assert.match(await pitch.locator('option[value="3"]').textContent(), /\+3 st.*C2/);
+          await pitch.selectOption('3');
+          assert.equal(await pitch.inputValue(), '3');
+          await pitch.selectOption('0');
           await drummer.getByLabel('Kick sound', { exact: true }).selectOption('synth-cut-kick');
-          await snare.selectOption('synth-tearout-snare');
+          await snare.selectOption('synth-steel-burst-snare');
           assert.equal(await p.evaluate(() => window.__synth.synth.drums.prepare()), true);
           await button(p, 'Use synthesized sounds').tap();
         }
         if (id === 'future') {
           assert.equal(await snare.inputValue(), 'synth-flare-snare');
-          await snare.selectOption('synth-halo-snare');
+          await snare.selectOption('synth-paper-flam-snare');
           assert.equal(await p.evaluate(() => window.__synth.synth.drums.prepare()), true);
           await button(p, 'Use synthesized sounds').tap();
         }
@@ -578,7 +583,9 @@ try {
       return synth.playing && t.peakL > 0.02 && t.voicesActive === 0;
     });
     await drummer.getByLabel('Kick sound', { exact: true }).selectOption('x0x-kick');
-    await drummer.getByLabel('Snare sound', { exact: true }).selectOption('synth-neuro-snare');
+    await drummer.getByLabel('Snare sound', { exact: true }).selectOption('synth-wire-break-snare');
+    await drummer.getByLabel('Kick pitch', { exact: true }).selectOption('-3');
+    await drummer.getByLabel('Snare pitch', { exact: true }).selectOption('2');
     const tempo = drummer.getByLabel('Drum tempo', { exact: true });
     await tempo.fill('140');
     await tempo.press('Tab');
@@ -615,11 +622,13 @@ try {
     await enable(p);
     await p.evaluate(async () => {
       const drums = window.__synth.synth.drums;
-      let levels;
-      drums.subscribe((value) => { levels = value.laneVolumes; })();
-      if (!await drums.prepare() || drums.bars !== 4 || drums.sounds[0] !== 'x0x-kick' || drums.sounds[1] !== 'synth-neuro-snare' ||
-        levels[4] !== 0 || levels[3] !== 1 || drums.pattern[0][0] === 0 || drums.pattern[1][56] === 0) {
-        throw new Error('The saved drum loop and levels did not load offline');
+      let session;
+      drums.subscribe((value) => { session = value; })();
+      if (!await drums.prepare() || drums.bars !== 4 || drums.sounds[0] !== 'x0x-kick' || drums.sounds[1] !== 'synth-wire-break-snare' ||
+        session.laneVolumes[4] !== 0 || session.laneVolumes[3] !== 1 ||
+        session.lanePitches[0] !== -3 || session.lanePitches[1] !== 2 ||
+        drums.pattern[0][0] === 0 || drums.pattern[1][56] === 0) {
+        throw new Error('The saved drum loop, tuning and levels did not load offline');
       }
     });
     await workspace(p, 'design');

@@ -1,16 +1,20 @@
 import type { EngineHost } from '../audio/host';
-import { DRUM_ROWS, KITS, MAX_STEPS, STEPS_PER_BAR, drumSoundGroups, emptyPattern, kitPattern,
+import { DRUM_ROWS, DRUM_PITCH_LIMIT, KITS, MAX_STEPS, STEPS_PER_BAR, drumSoundGroups, emptyPattern, kitPattern,
   type DrumBars, type DrumKit, type DrumPattern } from './catalog';
 
 const STORAGE_KEY = 'hummingbird.drums';
 const SOUNDS_VERSION = 2;
 const clamp = (n: number) => Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
+const clampPitch = (n: unknown) => typeof n === 'number' && Number.isFinite(n)
+  ? Math.max(-DRUM_PITCH_LIMIT, Math.min(DRUM_PITCH_LIMIT, Math.round(n)))
+  : 0;
 const initialKit = KITS[0];
 
 interface DrumSession {
   enabled: boolean;
   volume: number;
   laneVolumes: number[];
+  lanePitches: number[];
   bars: DrumBars;
   kitId: string;
   sounds: string[];
@@ -22,7 +26,8 @@ type DrumView = DrumSession & { kit: DrumKit; canUndo: boolean; status: LoadStat
 function readSession(): DrumSession {
   const initial: DrumSession = {
     enabled: false, volume: 0.65, bars: 2, kitId: initialKit.id,
-    laneVolumes: DRUM_ROWS.map(() => 1), sounds: [...initialKit.sounds], pattern: kitPattern(initialKit),
+    laneVolumes: DRUM_ROWS.map(() => 1), lanePitches: DRUM_ROWS.map(() => 0),
+    sounds: [...initialKit.sounds], pattern: kitPattern(initialKit),
   };
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as
@@ -36,6 +41,7 @@ function readSession(): DrumSession {
         const savedLevel = saved.laneVolumes?.[row];
         return typeof savedLevel === 'number' && Number.isFinite(savedLevel) ? clamp(savedLevel) : level;
       }),
+      lanePitches: DRUM_ROWS.map((_, row) => clampPitch(saved.lanePitches?.[row])),
       bars: saved.bars === 1 || saved.bars === 2 || saved.bars === 4 ? saved.bars : initial.bars,
       kitId: kit.id,
       sounds: kit.sounds.map((sound, row) => {
@@ -118,6 +124,13 @@ export class DrumSessionState {
     this.update();
   }
 
+  setLanePitch(row: number, semitones: number) {
+    const pitch = clampPitch(semitones);
+    if (pitch === this.data.lanePitches[row]) return;
+    this.data.lanePitches = this.data.lanePitches.map((current, index) => index === row ? pitch : current);
+    this.update();
+  }
+
   setBars(bars: DrumBars) {
     if (bars === this.bars) return;
     this.remember();
@@ -185,7 +198,7 @@ export class DrumSessionState {
     for (let row = 0; row < DRUM_ROWS.length; row++) hits.set(this.pattern[row].slice(0, steps), row * steps);
     this.host.configureDrums({
       enabled: this.enabled, steps, hits, volume: this.volume,
-      laneVolumes: this.data.laneVolumes, sounds: [...this.sounds],
+      laneVolumes: this.data.laneVolumes, lanePitches: this.data.lanePitches, sounds: [...this.sounds],
     });
   }
 

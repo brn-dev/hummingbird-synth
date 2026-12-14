@@ -1,9 +1,10 @@
-import { DRUM_ROWS } from '../../drums/catalog';
+import { DRUM_PITCH_LIMIT, DRUM_ROWS } from '../../drums/catalog';
 
 export interface DrumPlayback {
   enabled: boolean;
   volume: number;
   laneVolumes: readonly number[];
+  lanePitches: readonly number[];
   steps: number;
   hits: Float32Array;
   sounds: string[];
@@ -20,7 +21,40 @@ interface Voice {
   row: number;
   gain: number;
   audition: boolean;
+  rate: number;
+  filter: Float32Array | null;
 }
+
+// Windowed-sinc interpolation also filters out frequencies that would fold back
+// when speeding up a sample. Only pitched voices use the filter.
+const FILTER_HALF = 8;
+const FILTER_TAPS = FILTER_HALF * 2;
+const FILTER_PHASES = 64;
+
+function pitchFilter(rate: number): Float32Array {
+  const cutoff = 0.94 / Math.max(1, rate);
+  const coeffs = new Float32Array((FILTER_PHASES + 1) * FILTER_TAPS);
+  for (let phase = 0; phase <= FILTER_PHASES; phase++) {
+    const offset = phase * FILTER_TAPS;
+    let sum = 0;
+    for (let tap = 0; tap < FILTER_TAPS; tap++) {
+      const distance = tap - FILTER_HALF + 1 - phase / FILTER_PHASES;
+      const x = Math.PI * distance / FILTER_HALF;
+      const window = 0.42 + 0.5 * Math.cos(x) + 0.08 * Math.cos(2 * x);
+      const sinc = distance === 0 ? cutoff : Math.sin(Math.PI * distance * cutoff) / (Math.PI * distance);
+      const weight = window * sinc;
+      coeffs[offset + tap] = weight;
+      sum += weight;
+    }
+    for (let tap = 0; tap < FILTER_TAPS; tap++) coeffs[offset + tap] /= sum;
+  }
+  return coeffs;
+}
+
+const tunings = Array.from({ length: 2 * DRUM_PITCH_LIMIT + 1 }, (_, i) => {
+  const rate = 2 ** ((i - DRUM_PITCH_LIMIT) / 12);
+  return { rate, filter: rate === 1 ? null : pitchFilter(rate) };
+});
 
 const STEPS_PER_BEAT = 4;
 export interface DrumOnset { beat: number; offset: number }
@@ -30,7 +64,7 @@ const limit = (v: number) => Math.abs(v) <= 0.9 ? v : Math.sign(v) * (0.9 + 0.1 
 export class DrumMixer {
   private readonly samples = new Map<string, DrumSample>();
   private readonly voices: Voice[] = Array.from({ length: 32 }, () => ({
-    sample: null, position: 0, row: 0, gain: 0, audition: false,
+    sample: null, position: 0, row: 0, gain: 0, audition: false, rate: 1, filter: null,
   }));
   private playback: DrumPlayback | null = null;
   private previousBeat = -1;
@@ -76,6 +110,9 @@ export class DrumMixer {
     voice.row = row;
     voice.gain = strength * DRUM_ROWS[row].gain;
     voice.audition = audition;
+    const tuning = tunings[DRUM_PITCH_LIMIT + (this.playback?.lanePitches?.[row] ?? 0)];
+    voice.rate = tuning.rate;
+    voice.filter = tuning.filter;
   }
 
   mix(left: Float32Array, right: Float32Array, playing: boolean, endBeat: number, onset?: DrumOnset): boolean {
@@ -122,13 +159,31 @@ export class DrumMixer {
       const start = this.volume * this.laneVolumes[voice.row] * voice.gain;
       const end = volume * laneVolumes[voice.row] * voice.gain;
       const slew = (end - start) / left.length;
+      const { rate, filter } = voice;
       mixed = true;
-      for (; at < left.length && pos < s.left.length; at++, pos++) {
+      for (; at < left.length && pos < s.left.length; at++, pos += rate) {
         const gain = start + at * slew;
-        if (right === left) left[at] += (s.left[pos] + s.right[pos]) * 0.5 * gain;
+        let l: number;
+        let r: number;
+        if (filter) {
+          const center = Math.floor(pos);
+          const first = center - FILTER_HALF + 1;
+          const phase = Math.round((pos - center) * FILTER_PHASES) * FILTER_TAPS;
+          const end = Math.min(first + FILTER_TAPS, s.left.length);
+          l = r = 0;
+          for (let frame = Math.max(0, first); frame < end; frame++) {
+            const w = filter[phase + frame - first];
+            l += s.left[frame] * w;
+            r += s.right[frame] * w;
+          }
+        } else {
+          l = s.left[pos];
+          r = s.right[pos];
+        }
+        if (right === left) left[at] += (l + r) * 0.5 * gain;
         else {
-          left[at] += s.left[pos] * gain;
-          right[at] += s.right[pos] * gain;
+          left[at] += l * gain;
+          right[at] += r * gain;
         }
       }
       voice.sample = pos < s.left.length ? s : null;

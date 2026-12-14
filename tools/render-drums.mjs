@@ -266,6 +266,145 @@ function layeredSnare(seed, { length, body, shell, crack, wires: wire, clap: han
   return channels;
 }
 
+function steelBurst(seed) {
+  const next = noise(seed);
+  const impact = filter('band', 383, 0.58);
+  const spark = filter('band', 3800, 0.77);
+  const modes = [
+    [831, 29], [1149, 44], [1582, 33], [2071, 21], [2677, 37], [3542, 27], [4099, 14],
+  ].map(([hz, ms]) => ({ phase: osc(hz), ms }));
+  return [render(311, (t) => {
+    const n = next();
+    const clang = modes.reduce((sum, { phase, ms }) => sum + Math.sin(phase()) * decay(t, ms), 0);
+    return Math.tanh(1.48 * (2.78 * impact(n) * decay(t, 10.1) + 1.22 * spark(n) * decay(t, 23)
+      + 0.33 * clang * clamp(t / 2.6))) * clamp(t / 0.23);
+  })];
+}
+
+function crushedNoise(seed) {
+  const next = noise(seed);
+  const body = filter('band', 460, 0.61);
+  const teeth = filter('band', 2750, 0.88);
+  const output = filter('low', 6200);
+  let held = 0;
+  return [render(157, (t, i) => {
+    const n = next();
+    const grain = body(n) * 1.02 + teeth(n) * 1.16;
+    if (i % 14 === 0) held = Math.round(grain * 13) / 13;
+    const chop = (pulse(t, 0, 13) + 0.57 * pulse(t, 13, 10)) * clamp((65 - t) / 7);
+    return output(Math.tanh(3.4 * (grain * 0.24 * pulse(t, 0, 4) + held * chop)));
+  })];
+}
+
+function dryFinger(seed, color = 3200) {
+  const next = noise(seed);
+  const snap = filter('band', color, 0.91);
+  const contact = filter('band', color * 0.34, 1.09);
+  return render(81, (t) => {
+    const n = next();
+    const flick = pulse(t, 0, 3.5) + 0.32 * pulse(t, 5, 5);
+    return Math.tanh(2.56 * (snap(n) * flick + 0.68 * contact(n) * pulse(t, 0, 7.3)));
+  });
+}
+
+function paperFlam(seed) {
+  const length = 200;
+  const flick = dryFinger(seed, 3650);
+  const hands = clap(seed + 47, length, 1990, 0.95, undefined, 0.57);
+  const next = noise(seed + 139);
+  const thud = filter('band', 281, 0.57);
+  const late = frames(22);
+  const accent = render(length, (t) => 2.98 * thud(next()) * pulse(t, 22, 8.7));
+  return hands.map((wave) => render(length, (t, i) => {
+    const first = (flick[i] ?? 0) * 0.68;
+    const second = i >= late ? wave[i - late] * 1.16 : 0;
+    return Math.tanh(1.14 * (first + second + accent[i]));
+  }));
+}
+
+function wireRattle(seed, length, darkness, headLevel = 3.6) {
+  const next = noise(seed);
+  const scatter = noise(seed + 139);
+  const knock = filter('band', 273, 0.57);
+  const stick = filter('band', 3720 * darkness, 0.81);
+  const wireBody = filter('band', 2460 * darkness, 0.59);
+  const wireTop = filter('high', 3530 * darkness);
+  let nextRattle = 2.5;
+  let chatter = 0;
+  const grainDecay = decay(1000 / rate, 1.61);
+  return render(length, (t) => {
+    const n = next();
+    if (t >= nextRattle) {
+      chatter += (0.53 + 0.28 * scatter()) * decay(t, 34);
+      nextRattle += 1.6 + 2.3 * (scatter() + 1) + t * 0.043;
+    }
+    chatter *= grainDecay;
+    const head = headLevel * knock(n) * pulse(t, 0, 12) + 0.89 * stick(n) * pulse(t, 0, 4);
+    const tail = (wireBody(n) + 0.34 * wireTop(n)) * (2.12 * chatter + 0.23 * pulse(t, 3, 20));
+    return Math.tanh(1.91 * (head + tail));
+  });
+}
+
+function allpass(ms, feedback) {
+  const delay = new Float64Array(frames(ms));
+  let index = 0;
+  return (input) => {
+    const buffered = delay[index];
+    const output = buffered - feedback * input;
+    delay[index] = input + feedback * output;
+    index = (index + 1) % delay.length;
+    return output;
+  };
+}
+
+function springCrack(seed) {
+  const length = 401;
+  const dry = wireRattle(seed, length, 0.92);
+  return [1, 1.12].map((spacing) => {
+    const stages = [0.81, 1.37, 2.53, 5.19, 8.21, 13.54, 22.72].map((ms) => allpass(ms * spacing, 0.71));
+    const high = filter('high', 494);
+    const low = filter('low', 5220);
+    const start = frames(25 * spacing);
+    return dry.map((sample, i) => {
+      const input = i < start ? 0 : dry[i - start] * 1.35;
+      const spring = low(high(stages.reduce((x, pass) => pass(x), input)));
+      return 0.85 * sample + 0.92 * spring * clamp((length - i * 1000 / rate) / 26);
+    });
+  });
+}
+
+function reverseGate(seed) {
+  const length = 476;
+  const dry = wireRattle(seed, length, 0.85);
+  const reflected = [dry.slice(), dry.slice()];
+  room(reflected, { mix: 1.35, gate: 358, predelay: 9, release: 40, damping: 6440, feedback: 0.9, highpass: 555, compression: 5.6 });
+  const start = frames(26);
+  const end = frames(371);
+  return reflected.map((channel) => dry.map((hit, i) => {
+    if (i < start || i >= end) return hit;
+    const source = end - 1 - i;
+    const wet = channel[source] - dry[source];
+    const envelope = clamp((i - start) / frames(27)) * clamp((end - i) / frames(16));
+    return hit + 1.46 * wet * envelope;
+  }));
+}
+
+function tapeSlapRoom(seed) {
+  const dry = wireRattle(seed, 455, 0.74, 4.8);
+  const channels = [[37, 73], [46, 91]].map(([first, second]) => {
+    const low = filter('low', 3180);
+    const high = filter('high', 406);
+    const early = frames(first);
+    const late = frames(second);
+    return dry.map((hit, i) => {
+      const echoes = (dry[i - early] ?? 0) * 0.73 + (dry[i - late] ?? 0) * 0.39;
+      return hit * 0.85 + low(high(echoes));
+    });
+  });
+  room(channels, { mix: 0.6, gate: 382, predelay: 9, release: 142, damping: 3030, feedback: 0.83, highpass: 215, compression: 3.2 });
+  return channels;
+}
+
 function writeWav(id, channels, cutoff, peakDb = -1.6) {
   let peak = 0;
   const samples = channels.map((channel) => {
@@ -537,6 +676,14 @@ const layeredSnares = {
 Object.entries(kicks).forEach(([id, parameters], i) => writeWav(id, kick(60613 + i * 503, parameters), parameters.top * 1.22));
 Object.entries(snares).forEach(([id, parameters], i) => writeWav(id, snare(27329 + i * 839, parameters), parameters.color * 4.2));
 Object.entries(layeredSnares).forEach(([id, parameters], i) => writeWav(id, layeredSnare(92173 + i * 1759, parameters), 14_500, -1.7));
+writeWav('synth-steel-burst-snare', steelBurst(28321), 11_800, -1.8);
+writeWav('synth-bitcrush-noise-snare', crushedNoise(75583), 8800, -1.8);
+writeWav('synth-spring-crack-snare', springCrack(12829), 11_600, -1.8);
+writeWav('synth-dry-finger-snare', [dryFinger(88493)], 14_000, -1.9);
+writeWav('synth-paper-flam-snare', paperFlam(96297), 12_800, -1.8);
+writeWav('synth-wire-break-snare', [wireRattle(51287, 190, 1.0)], 12_100, -1.8);
+writeWav('synth-reverse-gate-snare', reverseGate(43913), 12_700, -1.8);
+writeWav('synth-tape-slaproom-snare', tapeSlapRoom(10753), 8500, -1.8);
 writeWav('synth-wide-clap', clap(35151, 237, 2380, 0.66), 12_500, -2.7);
 writeWav('synth-room-clap', clap(90327, 316, 1830, 0.51, { mix: 0.63, gate: 243, damping: 4800 }), 9600, -2.7);
 writeWav('synth-double-clap', clap(77365, 195, 2780, 0.67, undefined, 0.51), 12_300, -2.7);

@@ -1,4 +1,31 @@
 export const STEPS_PER_BAR = 16;
+export const DRUM_PITCH_LIMIT = 12;
+
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+export const drumNoteName = (note: number) => NOTE_NAMES[note % 12] + (Math.floor(note / 12) - 1);
+
+// The settled body of a synthesized hit, or an identifiable low peak in a recording.
+// Most snare and percussion samples have no useful single note.
+export const drumSoundNotes: Readonly<Record<string, number | undefined>> = {
+  'bap-kick': 35, 'dist-kick': 32, 'future-kick': 33, 'impact-kick': 32,
+  'preview-kick': 33, 'retro-kick': 33, 'sub-punch-kick': 36, 'tape-kick': 30,
+  'synth-808-f1-kick': 29, 'synth-bloom-kick': 31, 'synth-break-kick': 38,
+  'synth-clipped-kick': 32, 'synth-club-kick': 34, 'synth-crate-kick': 33,
+  'synth-cut-kick': 34, 'synth-impact-kick': 33, 'synth-neon-kick': 35,
+  'synth-outrun-kick': 35, 'synth-padded-kick': 33, 'synth-retro-deep-kick': 32,
+  'synth-retro-gated-kick': 36, 'synth-retro-warm-kick': 35,
+  'synth-aftershock-snare': 53, 'synth-brostep-snare': 55, 'synth-crate-snare': 53,
+  'synth-impact-snare': 54, 'synth-neon-snare': 52, 'synth-retro-chamber-snare': 52,
+  'synth-retro-plate-snare': 54,
+  'synth-floor-tom': 41, 'synth-retro-sweep-tom': 49, 'synth-shell-tom': 47,
+};
+
+function labeledSounds(sounds: Record<string, string>): [string, string][] {
+  return Object.entries(sounds).map(([id, name]) => {
+    const note = drumSoundNotes[id];
+    return [id, note === undefined ? name : `${name} (${drumNoteName(note)})`];
+  });
+}
 export const DRUM_ROWS = [
   { name: 'Kick', short: 'Kick', gain: 0.43 },
   { name: 'Snare', short: 'Snare', gain: 0.34 },
@@ -65,7 +92,7 @@ export const KITS: readonly DrumKit[] = [
   },
 ];
 
-const laneSounds = [
+const laneSounds: readonly Record<string, string>[] = [
   {
     'impact-kick': 'Dubstep impact', 'break-kick': 'Tight breakbeat', 'tape-kick': 'Tape punch',
     'sub-punch-kick': 'Deep punch', 'dusty-kick': 'Dusty acoustic', 'dist-kick': 'Distorted',
@@ -98,20 +125,20 @@ const laneSounds = [
   },
 ];
 
-const synthesizedLaneSounds = [
+const synthesizedLaneSounds: readonly Record<string, string>[] = [
   {
     'synth-impact-kick': 'Dubstep impact', 'synth-cut-kick': 'Dubstep hard attack',
     'synth-break-kick': 'Short breakbeat',
     'synth-bloom-kick': 'Rounded sub punch', 'synth-crate-kick': 'Damped boom bap',
     'synth-clipped-kick': 'Clipped dubstep sub', 'synth-neuro-kick': 'Neuro short punch',
-    'synth-club-kick': 'Clean club punch', 'synth-808-f1-kick': '808 tail (F1)',
+    'synth-club-kick': 'Clean club punch', 'synth-808-f1-kick': '808 tail',
     'synth-rubber-kick': 'Rubber punch', 'synth-jungle-kick': 'Jungle kick', 'synth-padded-kick': 'Padded boom bap',
   },
   {
     'synth-impact-snare': 'Dubstep stack', 'synth-cut-snare': 'Dubstep hard crack',
     'synth-break-snare': 'Tight breakbeat',
     'synth-bloom-snare': 'Wide clap stack', 'synth-crate-snare': 'Dusty boom bap',
-    'synth-mainstage-snare': 'Festival impact', 'synth-neuro-snare': 'Neuro dry rim', 'synth-jungle-snare': 'Jungle snare',
+    'synth-mainstage-snare': 'Festival impact', 'synth-neuro-snare': 'Neuro dry rim',
   },
   {
     'synth-wide-clap': 'Wide clap', 'synth-room-clap': 'Gated room clap', 'synth-double-clap': 'Tight double clap',
@@ -131,17 +158,14 @@ const synthesizedLaneSounds = [
 const edmSnareGroups = [
   {
     label: 'Dubstep synth snares',
-    sounds: Object.entries({
-      'synth-brostep-snare': 'Brostep punch', 'synth-tearout-snare': 'Tearout steel',
-      'synth-riddim-snare': 'Riddim pop', 'synth-aftershock-snare': 'Deep halftime',
-      'synth-glass-snare': 'Glass crack', 'synth-crusher-snare': 'Crushed crack',
+    sounds: labeledSounds({
+      'synth-brostep-snare': 'Brostep punch', 'synth-riddim-snare': 'Riddim pop', 'synth-glass-snare': 'Glass crack',
     }),
   },
   {
     label: 'Future bass synth snares',
-    sounds: Object.entries({
-      'synth-flare-snare': 'Wide clap punch', 'synth-snap-snare': 'Tight clap snap',
-      'synth-halo-snare': 'Airy clap stack', 'synth-flam-snare': 'Bright clap flam', 'synth-frost-snare': 'Frosted clap snare',
+    sounds: labeledSounds({
+      'synth-flare-snare': 'Wide clap punch', 'synth-halo-snare': 'Airy clap stack', 'synth-frost-snare': 'Frosted clap snare',
     }),
   },
 ];
@@ -149,25 +173,41 @@ const edmSnareGroups = [
 const genreSoundGroups = [
   [{
     label: 'Synthwave kicks',
-    sounds: Object.entries({
+    sounds: labeledSounds({
       'synth-retro-warm-kick': 'Warm 80s punch', 'synth-retro-deep-kick': 'Deep 80s kick', 'synth-retro-gated-kick': 'Gated 80s kick',
       'synth-neon-kick': 'Retro knock', 'synth-outrun-kick': 'Outrun thump',
     }),
   }],
-  [...edmSnareGroups, {
+  [{
+    label: 'Atonal snares',
+    sounds: labeledSounds({
+      'synth-steel-burst-snare': 'Steel burst', 'synth-bitcrush-noise-snare': 'Bitcrushed noise', 'synth-spring-crack-snare': 'Spring crack',
+      'synth-dry-finger-snare': 'Dry finger snap', 'synth-paper-flam-snare': 'Paper flam', 'synth-wire-break-snare': 'Jungle wire rattle',
+      'synth-reverse-gate-snare': 'Reverse gate', 'synth-tape-slaproom-snare': 'Tape slap room',
+    }),
+  }, ...edmSnareGroups, {
     label: 'Synthwave snares',
-    sounds: Object.entries({
+    sounds: labeledSounds({
       'synth-retro-room-snare': 'Noisy gated room', 'synth-retro-stadium-snare': 'Wide stadium gate',
-      'synth-retro-chamber-snare': 'Dark chamber', 'synth-retro-plate-snare': 'Short bright plate',
-      'synth-neon-snare': 'Gated retro', 'synth-chrome-snare': 'Gated chrome',
+      'synth-retro-plate-snare': 'Short bright plate', 'synth-neon-snare': 'Gated retro',
     }),
   }],
 ];
 
+const olderSnares = {
+  label: 'Earlier synth snares',
+  sounds: labeledSounds({
+    'synth-tearout-snare': 'Tearout steel', 'synth-crusher-snare': 'Crushed crack', 'synth-aftershock-snare': 'Deep halftime',
+    'synth-snap-snare': 'Tight clap snap', 'synth-flam-snare': 'Bright clap flam', 'synth-jungle-snare': 'Jungle snare',
+    'synth-chrome-snare': 'Gated chrome', 'synth-retro-chamber-snare': 'Dark chamber',
+  }),
+};
+
 export const drumSoundGroups = laneSounds.map((samples, row) => [
   ...(genreSoundGroups[row] ?? []),
-  { label: 'Synthesized', sounds: Object.entries(synthesizedLaneSounds[row]) },
-  { label: 'Sample library', sounds: Object.entries(samples) },
+  { label: 'Synthesized', sounds: labeledSounds(synthesizedLaneSounds[row]) },
+  { label: 'Sample library', sounds: labeledSounds(samples) },
+  ...(DRUM_ROWS[row].name === 'Snare' ? [olderSnares] : []),
 ]);
 
 export const MAX_STEPS = 4 * STEPS_PER_BAR;

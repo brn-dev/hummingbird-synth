@@ -6,6 +6,7 @@ function drumSetup(length = 16) {
   const settings: DrumPlayback = {
     enabled: true, steps: length, volume: 0.65,
     laneVolumes: [1, 1, 1, 1, 1, 1],
+    lanePitches: [0, 0, 0, 0, 0, 0],
     hits: new Float32Array(6 * length), sounds: ['hit', '', '', '', '', ''],
   };
   settings.hits[0] = 1;
@@ -92,5 +93,31 @@ describe('drum transport', () => {
     expect(block(mixer, 0, false).left.some(Boolean)).toBe(false);
     mixer.preview('hit', 0);
     expect(block(mixer, 0, false).left[0]).toBeCloseTo(0.65 * 0.43);
+  });
+
+  it('pitches previews per lane while keeping stereo and shortening or lengthening the hit', () => {
+    const { mixer, settings } = drumSetup();
+    const sample = Float32Array.from({ length: 192 }, (_, i) => 0.5 * Math.sin(i * 2 * Math.PI / 48));
+    mixer.load('tone', sample, sample.map((v) => v * 0.5));
+    mixer.configure({ ...settings, lanePitches: [12, -12, 0, 0, 0, 0] });
+    mixer.preview('tone', 0);
+    const up = block(mixer, 0, false);
+    expect(up.left[30]).toBeCloseTo(0.65 * 0.43 * 0.5, 3);
+    expect(up.right[30]).toBeCloseTo(up.left[30] * 0.5, 3);
+    expect(up.left.slice(96).some(Boolean)).toBe(false);
+    mixer.preview('tone', 1);
+    const down = block(mixer, 0, false);
+    expect(down.left[24]).toBeCloseTo(0.65 * 0.34 * 0.5, 3);
+    expect(block(mixer, 0, false).left[88]).toBeCloseTo(0.65 * 0.34 * 0.5, 3);
+  });
+
+  it('keeps the sequenced onset when pitched and filters frequencies that would alias', () => {
+    const { mixer, settings } = drumSetup();
+    mixer.load('hit', Float32Array.from({ length: 512 }, (_, i) => Math.sin(i * 0.8 * Math.PI)));
+    mixer.configure({ ...settings, lanePitches: [12, 0, 0, 0, 0, 0] });
+    const { left } = block(mixer, 4 + 96 / 48000 * 2, true, { beat: 4, offset: 32 });
+    expect(left.slice(0, 32).some(Boolean)).toBe(false);
+    expect(Math.abs(left[32])).toBeGreaterThan(0.001);
+    expect(Math.max(...left.slice(44).map(Math.abs))).toBeLessThan(0.001);
   });
 });

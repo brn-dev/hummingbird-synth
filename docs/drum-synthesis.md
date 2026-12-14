@@ -66,8 +66,14 @@ Measurements on the openly downloadable [Audizer Gated ’84 pack](https://audiz
 
 Tail levels are stereo RMS relative to the first 60 ms from the same hit’s onset. The decay time and spectral peaks use the measurement method above. In the app, the synthesized Synthwave kit pairs Warm 80s Punch with Noisy Gated Room, 80s Gated Clap, and 80s Sweep Tom. The same expansion also includes jungle, future-bass, dubstep, and boom-bap alternatives, plus a shaker and a wood rim.
 
+## Atonal snares and lane tuning
+
+The **Atonal snares** group uses several distinct sources of attack and texture. Steel Burst uses overlapping inharmonic modes. Bitcrushed Noise holds and quantizes filtered noise. Spring Crack runs an irregular wire strike through dispersive delays. Dry Finger Snap uses a brief contact burst, and Paper Flam puts a louder clap 22 ms after the first snap. Jungle Wire Rattle makes irregular wire contacts with randomized timing. Reverse Gate brings up a reversed room tail behind the dry hit. Tape Slap Room uses low-pass-filtered repeats and a short room. The earlier variants are available in **Earlier synth snares**.
+
+The **Pitch** control in **Kit sounds and levels** transposes each lane by up to 12 semitones in either direction. A sample with an identifiable low tone shows a reference note in its name. For example, A1 with a +3 semitone offset displays C2. Reference notes on gliding or layered hits describe the dominant body or tail. Changing the pitch changes the speed and duration of the one-shot from its next hit. The sequencer still schedules the hit on the same step. Previews use the same tuning.
+
 ## Renderer
 
 The kick body is a swept sine with damped partials, a separate head mode, and a short filtered-noise beater. Snares combine several decaying resonances with filtered noise, and the claps use staggered noise bursts. The hats combine inharmonic oscillators with filtered noise. The tom uses phase modulation and a short shell resonance.
 
-Run `node tools/render-drums.mjs` to recreate the 62 bundled synthesized one-shots. The renderer uses only oscillator parameters and random seeds. It renders at 88.2 kHz, filters and downsamples to 44.1 kHz, and writes 16-bit PCM files with short fades and peak headroom. Every waveform in the synthesized set comes from this renderer. The phone plays the resulting WAVs through the existing drum sampler.
+Run `node tools/render-drums.mjs` to recreate the 70 bundled synthesized one-shots. The renderer uses only oscillator parameters and random seeds. It renders at 88.2 kHz, filters and downsamples to 44.1 kHz, and writes 16-bit PCM files with short fades and peak headroom. Every waveform in the synthesized set comes from this renderer. The phone plays the resulting WAVs through the existing drum sampler.
