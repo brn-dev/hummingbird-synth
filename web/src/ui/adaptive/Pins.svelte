@@ -8,6 +8,7 @@
   import { effectKey, pinId, type Pin } from './workspaces';
 
   const ui = adaptiveControls()!;
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   let editing = $state(false);
   let query = $state('');
   let template = $state('');
@@ -109,7 +110,7 @@
               <summary>Pin settings</summary>
               <label>Label <input value={pin.label ?? ''} onchange={(e) => edit(pin, { label: e.currentTarget.value })} maxlength="64" /></label>
               <label>Group <input value={pin.group ?? ''} onchange={(e) => edit(pin, { group: e.currentTarget.value.trim() })} maxlength="64" /></label>
-              <label>Accent <input type="color" value={pin.color ?? '#ad9afe'} onchange={(e) => edit(pin, { color: e.currentTarget.value })} /></label>
+              <label>Accent <input type="color" value={pin.color ?? accent} onchange={(e) => edit(pin, { color: e.currentTarget.value })} /></label>
               <label>Size <select value={pin.size ?? 'normal'} onchange={(e) => edit(pin, { size: e.currentTarget.value as Pin['size'] })}><option value="normal">Normal</option><option value="wide">Wide</option></select></label>
               {#if !pin.route && info.curve.kind !== 'bool' && info.curve.kind !== 'enum'}
                 <label>Style <select value={pin.style ?? 'dial'} onchange={(e) => edit(pin, { style: e.currentTarget.value as Pin['style'] })}><option value="dial">Dial</option><option value="linear">Linear</option></select></label>

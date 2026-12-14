@@ -1,17 +1,6 @@
 .hb {
-  --face: #111117;
-  --panel: #1b1b25;
-  --panel-2: #252531;
-  --line: #343443;
-  --glass: #14141e;
-  --text: #f0eef9;
-  --text-dim: #b7b3c9;
-  --text-faint: #9994ae;
-  --knob-face: #2b2a38;
-  --knob-track: #3b394b;
-  --accent: #ad9afe;
-  --osc-a: #aa96fc;
-  --osc-b: #74d9df;
+  --osc-a: #5bc3ba;
+  --osc-b: #89b2f3;
   --osc-c: #f8a27a;
   --env: #72e0ba;
   --lfo: #df9dff;
@@ -181,8 +170,8 @@
 .hb [hidden] { display: none; }
 .hb-midi { align-self: start; }
 .hb .keyboard { border-radius: 5px; }
-.hb .key { background: linear-gradient(#d2d0e3, #eeedf5 75%); border-color: #9c98ad; }
-.hb .key.black { background: linear-gradient(#202031, #3e3a52); border-color: #111119; }
+.hb .key { background: linear-gradient(#d1dfdf, #edf5f4 75%); border-color: #92a7a9; }
+.hb .key.black { background: linear-gradient(var(--panel), var(--knob-track)); border-color: var(--face); }
 .hb .key.on { background: var(--accent); }
 .hb .hb-dial { display: grid; position: relative; justify-items: center; min-width: 0; }
 .hb .hb-pin, .hb .hb-mod-count {

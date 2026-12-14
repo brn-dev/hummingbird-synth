@@ -1,22 +1,23 @@
-/* birdsynth faceplate tokens. The instrument keeps one dark palette in every
+/* Hummingbird faceplate tokens. The instrument keeps one dark palette in every
    OS theme, like a hardware panel. Signal colours are fixed roles: each
    source keeps its colour everywhere it appears (knobs, rings, scopes, and
    later the explainer). */
 :root {
   color-scheme: dark;
 
-  --face: #121418;
-  --panel: #1b1e24;
-  --panel-2: #232730;
-  --line: #2d323c;
-  --glass: #0d0f12;
-  --text: #e7e9ee;
-  --text-dim: #9aa1ad;
+  --face: #101719;
+  --panel: #182327;
+  --panel-2: #202e33;
+  --line: #34474d;
+  --glass: #111b1e;
+  --text: #eaf3f3;
+  --text-dim: #aec2c3;
   /* 4.5:1 on the panels, for the small hint text */
-  --text-faint: #858c97;
+  --text-faint: #8ea6a9;
 
-  --knob-face: #262a33;
-  --knob-track: #353b47;
+  --knob-face: #27373d;
+  --knob-track: #3b5055;
+  --accent: #4cb7b3;
 
   /* signal roles */
   --osc-a: #4ea3ff;
@@ -33,7 +34,6 @@
   --misc: #9aa7ff;
   --mpe: #ff6ec7;
   --fx: #5fd3ff;
-  --accent: var(--osc-a);
   --clip: #ff5252;
 
   --radius: 6px;
