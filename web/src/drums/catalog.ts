@@ -26,7 +26,7 @@ export const KITS: readonly DrumKit[] = [
   {
     id: 'dubstep', name: 'Dubstep', bpm: 140,
     sounds: ['impact-kick', 'impact-snare', 'stacked-clap', 'studio-closed', 'studio-half-open', 'dist-tom'],
-    synthesizedSounds: ['synth-impact-kick', 'synth-impact-snare', 'synth-wide-clap', 'synth-closed-hat', 'synth-open-hat', 'synth-shell-tom'],
+    synthesizedSounds: ['synth-impact-kick', 'synth-brostep-snare', 'synth-wide-clap', 'synth-closed-hat', 'synth-open-hat', 'synth-shell-tom'],
     previousSounds: ['dist-kick', 'dist-snare', 'dist-clap', 'dist-closed', 'dist-open', 'dist-tom'],
     hits: [[0, 6, 14, 16, 23, 28], [8, 24], [24], [2, 4, 6, 10, 12, 14, 17, 20, 22, 26, 29, 30, 31], [4, 20], [15, 30]],
   },
@@ -47,7 +47,7 @@ export const KITS: readonly DrumKit[] = [
   {
     id: 'future', name: 'Future bass', bpm: 150,
     sounds: ['sub-punch-kick', 'clap-snare', 'stacked-clap', 'future-closed', 'future-open', 'future-tom'],
-    synthesizedSounds: ['synth-bloom-kick', 'synth-bloom-snare', 'synth-wide-clap', 'synth-closed-hat', 'synth-open-hat', 'synth-shell-tom'],
+    synthesizedSounds: ['synth-bloom-kick', 'synth-flare-snare', 'synth-wide-clap', 'synth-closed-hat', 'synth-open-hat', 'synth-shell-tom'],
     previousSounds: ['future-kick', 'future-snare', 'future-clap', 'future-closed', 'future-open', 'future-tom'],
     hits: [[0, 7, 12, 16, 22, 27], [8, 24], [8, 24, 30], [2, 4, 6, 10, 13, 14, 18, 20, 22, 26, 29, 30, 31], [12, 28], [15, 31]],
   },
@@ -103,21 +103,43 @@ const synthesizedLaneSounds = [
     'synth-impact-kick': 'Dubstep impact', 'synth-cut-kick': 'Dubstep hard attack',
     'synth-break-kick': 'Short breakbeat', 'synth-neon-kick': 'Retro knock',
     'synth-bloom-kick': 'Rounded sub punch', 'synth-crate-kick': 'Damped boom bap',
+    'synth-clipped-kick': 'Clipped dubstep sub', 'synth-neuro-kick': 'Neuro short punch',
+    'synth-club-kick': 'Clean club punch', 'synth-outrun-kick': 'Outrun thump', 'synth-808-f1-kick': '808 tail (F1)',
   },
   {
     'synth-impact-snare': 'Dubstep stack', 'synth-cut-snare': 'Dubstep hard crack',
     'synth-break-snare': 'Tight breakbeat', 'synth-neon-snare': 'Gated retro',
     'synth-bloom-snare': 'Wide clap stack', 'synth-crate-snare': 'Dusty boom bap',
+    'synth-mainstage-snare': 'Festival impact', 'synth-neuro-snare': 'Neuro dry rim', 'synth-chrome-snare': 'Gated chrome',
   },
-  { 'synth-wide-clap': 'Wide clap', 'synth-room-clap': 'Gated room clap' },
-  { 'synth-closed-hat': 'Metallic closed', 'synth-dry-hat': 'Dark closed' },
-  { 'synth-open-hat': 'Metallic open' },
-  { 'synth-shell-tom': 'Pitched shell' },
+  { 'synth-wide-clap': 'Wide clap', 'synth-room-clap': 'Gated room clap', 'synth-double-clap': 'Tight double clap', 'synth-arena-clap': 'Arena clap' },
+  { 'synth-closed-hat': 'Metallic closed', 'synth-dry-hat': 'Dark closed', 'synth-fine-hat': 'Fine tick', 'synth-pedal-hat': 'Pedal chick' },
+  { 'synth-open-hat': 'Metallic open', 'synth-sizzle-hat': 'Long sizzle' },
+  { 'synth-shell-tom': 'Pitched shell', 'synth-floor-tom': 'Floor tom', 'synth-cowbell': 'Analog cowbell' },
+];
+
+const edmSnareGroups = [
+  {
+    label: 'Dubstep synth snares',
+    sounds: Object.entries({
+      'synth-brostep-snare': 'Brostep punch', 'synth-tearout-snare': 'Tearout steel',
+      'synth-riddim-snare': 'Riddim pop', 'synth-aftershock-snare': 'Deep halftime',
+      'synth-glass-snare': 'Glass crack',
+    }),
+  },
+  {
+    label: 'Future bass synth snares',
+    sounds: Object.entries({
+      'synth-flare-snare': 'Wide clap punch', 'synth-snap-snare': 'Tight clap snap',
+      'synth-halo-snare': 'Airy clap stack', 'synth-flam-snare': 'Bright clap flam',
+    }),
+  },
 ];
 
 export const drumSoundGroups = laneSounds.map((samples, row) => [
-  { label: 'Sample library', sounds: Object.entries(samples) },
+  ...(DRUM_ROWS[row].name === 'Snare' ? edmSnareGroups : []),
   { label: 'Synthesized', sounds: Object.entries(synthesizedLaneSounds[row]) },
+  { label: 'Sample library', sounds: Object.entries(samples) },
 ]);
 
 export const MAX_STEPS = 4 * STEPS_PER_BAR;

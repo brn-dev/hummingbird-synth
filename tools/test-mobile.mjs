@@ -504,9 +504,17 @@ try {
           const drums = window.__synth.synth.drums;
           return drums.sounds.every((sound) => sound.startsWith('synth-')) && await drums.prepare();
         }), id);
+        const snare = drummer.getByLabel('Snare sound', { exact: true });
         if (id === 'dubstep') {
+          assert.equal(await snare.inputValue(), 'synth-brostep-snare');
           await drummer.getByLabel('Kick sound', { exact: true }).selectOption('synth-cut-kick');
-          await drummer.getByLabel('Snare sound', { exact: true }).selectOption('synth-cut-snare');
+          await snare.selectOption('synth-tearout-snare');
+          assert.equal(await p.evaluate(() => window.__synth.synth.drums.prepare()), true);
+          await button(p, 'Use synthesized sounds').tap();
+        }
+        if (id === 'future') {
+          assert.equal(await snare.inputValue(), 'synth-flare-snare');
+          await snare.selectOption('synth-halo-snare');
           assert.equal(await p.evaluate(() => window.__synth.synth.drums.prepare()), true);
           await button(p, 'Use synthesized sounds').tap();
         }
@@ -561,6 +569,7 @@ try {
       return synth.playing && t.peakL > 0.02 && t.voicesActive === 0;
     });
     await drummer.getByLabel('Kick sound', { exact: true }).selectOption('x0x-kick');
+    await drummer.getByLabel('Snare sound', { exact: true }).selectOption('synth-neuro-snare');
     const tempo = drummer.getByLabel('Drum tempo', { exact: true });
     await tempo.fill('140');
     await tempo.press('Tab');
@@ -599,7 +608,7 @@ try {
       const drums = window.__synth.synth.drums;
       let levels;
       drums.subscribe((value) => { levels = value.laneVolumes; })();
-      if (!await drums.prepare() || drums.bars !== 4 || drums.sounds[0] !== 'x0x-kick' || drums.sounds[1] !== 'synth-break-snare' ||
+      if (!await drums.prepare() || drums.bars !== 4 || drums.sounds[0] !== 'x0x-kick' || drums.sounds[1] !== 'synth-neuro-snare' ||
         levels[4] !== 0 || levels[3] !== 1 || drums.pattern[0][0] === 0 || drums.pattern[1][56] === 0) {
         throw new Error('The saved drum loop and levels did not load offline');
       }

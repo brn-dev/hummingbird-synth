@@ -1,6 +1,6 @@
 # Synthesizing Hummingbird’s drum hits
 
-The five genre kits can each switch to a fully synthesized set in **Drum sequencer → Kit sounds and levels → Use synthesized sounds**. The switch keeps the pattern, tempo, and lane volumes. Individual lanes can mix synthesized hits with any of the other bundled sounds. Dubstep also has a pair of shorter, harder alternates.
+The five genre kits can each switch to a fully synthesized set in **Drum sequencer → Kit sounds and levels → Use synthesized sounds**. The switch keeps the pattern, tempo, and lane volumes. Individual lanes can mix synthesized hits with any of the other bundled sounds.
 
 ## What the references tell us
 
@@ -16,7 +16,7 @@ Commercial packs show the range of choices producers reach for. The measurements
 
 Measurements are from mono-folded audio resampled to 44.1 kHz. The onset is the first sample above 3.5% of the excerpt’s peak. Energy duration is the elapsed time until 95% of the squared sample amplitude has accumulated, using up to 700 ms of the hit. Band percentages come from the power spectrum of that window. Kick peaks were searched from 34 to 126 Hz. The synthwave measurements use the separately exposed kick and snare regions in the publisher’s step-by-step demo. They are approximate because the source is a mixed MP3.
 
-## What shipped
+## First kit measurements
 
 | Synthesized kit | Kick low-band peak | Kick energy duration | Snare energy duration |
 | --- | --- | --- | --- |
@@ -28,6 +28,27 @@ Measurements are from mono-folded audio resampled to 44.1 kHz. The onset is the 
 
 The duration metric describes the body of the hit. For example, the Synthwave snare’s lower-level stereo room is gated at 321 ms.
 
+## EDM snare expansion
+
+The Snare picker has dedicated Dubstep and Future Bass groups. Each expanded snare has a pitched membrane, a midrange shell, a band-limited crack, and a wire layer with its own decay. Clap layers add separate bursts and stereo width. The centered membrane and crack carry the punch in mono. The dubstep designs use the roughly 200 Hz body and layered top described in [Sound On Sound's dubstep production guide](https://www.soundonsound.com/techniques/dubstep-basics). The future-bass designs follow the use of distinct snare and clap layers in [EDMProd's Future Bass production walkthrough](https://www.edmprod.com/how-to-make-future-bass-like-flume/).
+
+| Snare | Character |
+| --- | --- |
+| Brostep punch | The synthesized Dubstep kit’s current snare. A thick shell, broadband crack, and compact stereo tail. |
+| Tearout steel | More drive, a brighter crack, and a metallic shell. |
+| Riddim pop | A dry, short hit with a higher membrane and little space between the crack and body. |
+| Deep halftime | A lower membrane, longer wires, and a dark room. |
+| Glass crack | A high shell resonance with a bright stereo top. |
+| Wide clap punch | The synthesized Future Bass kit’s current snare. A centered hit under closely stacked claps. |
+| Tight clap snap | Shorter claps and a dry finish. |
+| Airy clap stack | Brighter high-frequency noise and a longer stereo room. |
+| Bright clap flam | Staggered slap and clap attacks with a lower membrane. |
+| Festival impact, Neuro dry rim, Gated chrome | A loud room snare, a compact drum & bass rim, and a longer gated synthwave snare. |
+
+The expansion also adds five kicks, two claps, three hats, and two percussion hits. The 808 tail settles at F1 so its sustained portion can be used as a bass note.
+
+## Renderer
+
 The kick body is a swept sine with damped partials, a separate head mode, and a short filtered-noise beater. Snares combine several decaying resonances with filtered noise, and the claps use staggered noise bursts. The hats combine inharmonic oscillators with filtered noise. The tom uses phase modulation and a short shell resonance.
 
-Run `node tools/render-drums.mjs` to recreate the 18 bundled one-shots. The renderer uses only oscillator parameters and random seeds. It renders at 88.2 kHz, filters and downsamples to 44.1 kHz, and writes 16-bit PCM files with short fades and peak headroom. Every waveform in the synthesized set comes from this renderer. The phone plays the resulting WAVs through the existing drum sampler.
+Run `node tools/render-drums.mjs` to recreate the 42 bundled synthesized one-shots. The renderer uses only oscillator parameters and random seeds. It renders at 88.2 kHz, filters and downsamples to 44.1 kHz, and writes 16-bit PCM files with short fades and peak headroom. Every waveform in the synthesized set comes from this renderer. The phone plays the resulting WAVs through the existing drum sampler.
