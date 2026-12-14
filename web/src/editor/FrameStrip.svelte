@@ -6,9 +6,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { fitCanvas } from '../ui/frame';
+  import { adaptiveControls } from '../ui/adaptive/instrument.svelte';
+  import { ScrollGesture } from '../ui/touch-gesture';
   import type { WtEditor } from './model';
 
   let { ed, color = 'var(--osc-a)' }: { ed: WtEditor; color?: string } = $props();
+  const adaptive = adaptiveControls();
+  const gesture = new ScrollGesture();
 
   const TW = 46; // thumbnail width, CSS px
   const FL = 2048;
@@ -100,6 +104,7 @@
 
   function onpointerdown(e: PointerEvent): void {
     if (e.button !== 0) return;
+    if (adaptive && gesture.defer(e)) return;
     const i = index(e);
     if (e.shiftKey) ed.select(i, 'range');
     else if (e.metaKey || e.ctrlKey) ed.select(i, 'toggle');
@@ -114,12 +119,15 @@
   }
 
   function onpointermove(e: PointerEvent): void {
+    gesture.drag(e);
     if (from === null || !canvas?.hasPointerCapture(e.pointerId)) return;
     if (Math.abs(e.clientX - downX) > 6) moved = true;
     if (moved) drop = index(e, true);
   }
 
   function onpointerup(e: PointerEvent): void {
+    const tap = gesture.finish(e);
+    if (tap) ed.select(index(tap));
     if (from !== null && moved && drop !== null) {
       const to = drop > from ? drop - 1 : drop;
       ed.moveFrame(from, to);
@@ -143,13 +151,15 @@
 <div class="strip" bind:this={scroller} role="listbox" aria-label="Frames" aria-multiselectable="true" tabindex="0" {onkeydown}>
   <canvas
     bind:this={canvas}
+    class:touch-scroll={!!adaptive}
     style:width={`${count * TW}px`}
     style:--wave={color}
     aria-label={`${count} frames; frame ${current + 1} is being edited`}
     {onpointerdown}
     {onpointermove}
     {onpointerup}
-    onpointercancel={() => {
+    onpointercancel={(e) => {
+      gesture.finish(e);
       from = null;
       drop = null;
     }}
@@ -175,4 +185,5 @@
     height: 52px;
     touch-action: none;
   }
+  canvas.touch-scroll { touch-action: pan-x pan-y pinch-zoom; }
 </style>

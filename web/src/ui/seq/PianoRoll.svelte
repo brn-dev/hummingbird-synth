@@ -9,16 +9,19 @@
   Shift+Left/Right shortens or lengthens it, Delete removes it.
 -->
 <script lang="ts">
+  import TouchRange from '../adaptive/TouchRange.svelte';
   import { getContext, onMount } from 'svelte';
   import { TEL } from '../../gen/protocol';
   import type { Synth } from '../../synth';
   import type { ClipNote } from '../../state/seq';
   import { fitCanvas, onFrame } from '../frame';
   import { adaptiveControls } from '../adaptive/instrument.svelte';
+  import { ScrollGesture } from '../touch-gesture';
 
   let { slot, grid = 0.25, color = 'var(--macro)' }: { slot: number; grid?: number; color?: string } = $props();
   const synth = getContext<Synth>('synth');
   const adaptive = adaptiveControls();
+  const gesture = new ScrollGesture();
   let canvas = $state<HTMLCanvasElement>();
   let version = $state(0);
   // the keys in view: `rows` of them from `low`, fitted to a clip's notes when it's picked
@@ -27,7 +30,8 @@
   /** The keyboard's cursor (beat, key), drawn while the roll has focus. */
   let cursor = $state({ beat: 0, key: 60 });
   let focused = $state(false);
-  let mode = $state<'draw' | 'select' | 'erase'>('draw');
+  type Tool = 'scroll' | 'draw' | 'select' | 'erase';
+  let mode = $state<Tool>(adaptive && matchMedia('(pointer: coarse)').matches ? 'scroll' : 'draw');
   let selection = $state<Set<ClipNote>>(new Set());
   let clipboard = $state<ClipNote[]>([]);
   let zoomed = $state(false);
@@ -40,7 +44,7 @@
     rows = Math.max(19, Math.min(49, hi - lo + 7));
     low = Math.max(0, Math.min(128 - rows, Math.round((lo + hi) / 2 - (rows - 1) / 2)));
   };
-  $effect(() => { fit(slot); selection = new Set(); page = 0; });
+  $effect(() => { fit(slot); selection = new Set(); page = 0; gesture.clear(); });
   onMount(() => {
     const resize = new ResizeObserver(draw);
     if (canvas) resize.observe(canvas);
@@ -151,7 +155,11 @@
 
   let drag: { i: number; pointer: number; mode: 'move' | 'size'; dBeat: number; orig: ClipNote; group: { note: ClipNote; start: number; key: number }[] } | null = null;
   function onpointerdown(e: PointerEvent): void {
-    if (e.button !== 0 || drag) return;
+    if (e.button !== 0 || drag || mode === 'scroll') return;
+    if (adaptive && gesture.defer(e)) return;
+    editAt(e, true);
+  }
+  function editAt(e: PointerEvent, capture: boolean): void {
     const p = at(e);
     const i = hit(p);
     if (mode === 'erase' || (i >= 0 && e.altKey)) {
@@ -163,7 +171,7 @@
       const n = clip().notes[i];
       if (!selection.has(n)) { selection = new Set([...selection, n]); return; }
     }
-    canvas!.setPointerCapture(e.pointerId);
+    if (capture) canvas!.setPointerCapture(e.pointerId);
     if (i >= 0) {
       const n = clip().notes[i];
       const endPx = ((n.start + n.length - origin()) / span()) * canvas!.getBoundingClientRect().width;
@@ -182,6 +190,8 @@
     }
   }
   function onpointermove(e: PointerEvent): void {
+    const start = gesture.drag(e);
+    if (start && (mode === 'draw' || mode === 'select')) editAt(start, true);
     if (!drag || e.pointerId !== drag.pointer || !canvas!.hasPointerCapture(e.pointerId)) return;
     const p = at(e);
     const d = drag;
@@ -206,6 +216,8 @@
     if (i >= 0) synth.clips.edit(slot, (c) => c.notes.splice(i, 1));
   }
   function end(e: PointerEvent) {
+    const tap = gesture.finish(e);
+    if (tap && mode !== 'scroll') editAt(tap, false);
     if (drag?.pointer !== e.pointerId) return;
     drag = null;
     synth.history.commit();
@@ -274,6 +286,7 @@
 
   let scrolled = 0;
   function onwheel(e: WheelEvent): void {
+    if (adaptive && (mode === 'scroll' || !focused)) return;
     e.preventDefault();
     const i = hit(at(e));
     if (i >= 0) {
@@ -302,14 +315,14 @@
 >
   {#if adaptive}
     <div class="roll-tools hb-row">
-      {#each ['draw', 'select', 'erase'] as tool (tool)}
-        <button aria-pressed={mode === tool} onclick={() => mode = tool as typeof mode}>{tool[0].toUpperCase() + tool.slice(1)}</button>
+      {#each ['scroll', 'draw', 'select', 'erase'] as tool (tool)}
+        <button aria-pressed={mode === tool} onclick={() => { mode = tool as Tool; gesture.clear(); }}>{tool[0].toUpperCase() + tool.slice(1)}</button>
       {/each}
       <button onclick={() => low = Math.min(128 - rows, low + 12)} aria-label="Scroll piano roll up an octave">↑</button>
       <button onclick={() => low = Math.max(0, low - 12)} aria-label="Scroll piano roll down an octave">↓</button>
       <button aria-pressed={zoomed} onclick={() => zoomed = !zoomed}>Zoom</button>
       {#if zoomed}<button onclick={() => page = 1 - page}>{page ? 'Earlier' : 'Later'}</button>{/if}
-      <label>Velocity <input type="range" min="0.05" max="1" step="0.01" value={velocity} oninput={(e) => {
+      <label>Velocity <TouchRange min="0.05" max="1" step="0.01" value={velocity} oninput={(e) => {
         velocity = e.currentTarget.valueAsNumber;
         if (selection.size) updateSelection((note) => note.velocity = velocity);
       }} /></label>
@@ -327,7 +340,7 @@
     </div>
   {/if}
   <div class="surface">
-    <canvas bind:this={canvas} class="roll" style:--c={color} data-low={low} data-rows={rows} {onpointerdown} {onpointermove} onpointerup={end} onpointercancel={end} onlostpointercapture={end} {ondblclick} {onwheel}></canvas>
+    <canvas bind:this={canvas} class="roll" class:touch-scroll={!!adaptive} class:read-only={mode === 'scroll'} style:--c={color} data-low={low} data-rows={rows} {onpointerdown} {onpointermove} onpointerup={end} onpointercancel={end} onlostpointercapture={end} {ondblclick} {onwheel}></canvas>
   </div>
 </div>
 
@@ -342,7 +355,7 @@
   .roll-tools, .note-tools { flex-wrap: wrap; }
   .roll-tools { padding: 4px 0; }
   .roll-tools label { display: flex; align-items: center; gap: 5px; }
-  .roll-tools input { width: 70px; }
+  .roll-tools :global(.hb-touch-range) { width: 70px; }
   .roll {
     position: absolute;
     inset: 0;
@@ -351,4 +364,6 @@
     cursor: crosshair;
     touch-action: none;
   }
+  .roll.touch-scroll { touch-action: pan-y pinch-zoom; }
+  .roll.read-only { cursor: auto; }
 </style>

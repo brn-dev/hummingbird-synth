@@ -24,6 +24,7 @@
   import { moduleFor, PANELS, type Layout, type Panel as PanelId } from './workspaces';
   import Panel from './Panel.svelte';
   import WorkspaceEditor from './WorkspaceEditor.svelte';
+  import TouchEdit from './TouchEdit.svelte';
   import PerformanceKeys from './PerformanceKeys.svelte';
   import Routings from './Routings.svelte';
   import Audition from './Audition.svelte';
@@ -53,6 +54,7 @@
   let target = $state(0);
   let focusPanel = $state<PanelId | null>(null);
   let focusMod = $state(false);
+  let mobileFocus = $state(false);
   let selectedOsc = $state(0);
   let mobileDock = $state(false);
   let playControls = $state(false);
@@ -60,6 +62,7 @@
   let rows = $state<number | null>(null);
   const layout = $derived<Layout>(width < 620 ? 'compact' : width >= 1060 && width / height >= 1.28 ? 'desktop' : 'expanded');
   const handheld = $derived(layout !== 'desktop');
+  const fullScreen = $derived(handheld && mobileFocus);
   const audioLabel = $derived(audio === 'running' ? 'Audio on' : audio === 'starting' ? 'Starting' : audio === 'error' ? 'Retry audio' : 'Enable audio');
   const audioCaption = $derived(handheld
     ? audio === 'running' ? 'Audio' : audio === 'starting' ? '…' : audio === 'error' ? 'Retry' : 'Start'
@@ -71,9 +74,9 @@
   const showKeys = $derived(current.keyboard !== 'hidden' && (!handheld || (current.mobileKeys ?? current.id === 'performance')));
   const showDock = $derived(!handheld || mobileDock || ui.assigning || !!ui.inspector);
   const editorAdjacent = $derived(editorView.osc !== null && (!handheld || split) && focusPanel !== 'wavetable' && !arrangement.panels.includes('wavetable'));
-  const visible = $derived(focusPanel ? [focusPanel] : editorAdjacent ? [oscPanel(editorView.osc ?? selectedOsc), 'wavetable'] as PanelId[] :
-    editorView.osc !== null && handheld && !split ? ['wavetable'] as PanelId[] :
-      handheld && !split ? arrangement.panels.slice(0, 1) : arrangement.panels);
+  const visible = $derived(editorView.osc !== null && handheld && (fullScreen || !split) ? ['wavetable'] as PanelId[] :
+    focusPanel ? [focusPanel] : editorAdjacent ? [oscPanel(editorView.osc ?? selectedOsc), 'wavetable'] as PanelId[] :
+    handheld && !split ? arrangement.panels.slice(0, 1) : arrangement.panels);
   const stacked = $derived(arrangement.axis === 'rows' || (arrangement.axis === 'auto' && width < 720 && height > width * 1.22));
   const activePanel = $derived(arrangement.panels[target] ?? arrangement.panels[0]);
   const selectedSource = $derived(SOURCES[ui.source]);
@@ -92,6 +95,9 @@
 
   $effect(() => { ui.wave = current.wave; });
   $effect(() => { if (target >= visible.length || (arrangement.locked && target > 0)) target = 0; });
+  $effect(() => {
+    if (focusPanel === null && !focusMod && sampleEditor.osc === null) mobileFocus = false;
+  });
   onMount(() => {
     const resize = () => { width = window.innerWidth; height = window.innerHeight; };
     const unlock = () => synth.resume();
@@ -114,6 +120,7 @@
       if (e.key !== 'Escape' || e.shiftKey) return;
       if (ui.assigning) ui.assigning = false;
       else if (ui.inspector) ui.inspector = null;
+      else if (fullScreen) exitFullScreen();
       else if (focusMod) focusMod = false;
       else if (focusPanel) focusPanel = null;
     };
@@ -136,6 +143,7 @@
     target = 0;
     focusPanel = null;
     focusMod = false;
+    mobileFocus = false;
     ui.inspector = null;
     mobileDock = false;
     browse.open = false;
@@ -144,12 +152,16 @@
   }
   function selectModule(id: PanelId, index = target) {
     if (arrangement.locked && index > 0) return;
-    focusPanel = null;
+    const keepFocus = fullScreen;
+    focusPanel = keepFocus ? id : null;
     focusMod = false;
     ui.inspector = null;
     browse.open = false;
     if (id !== 'wavetable') editorView.close();
     sampleEditor.close();
+    const osc = ['a', 'b', 'c'].indexOf(id);
+    if (osc >= 0) selectedOsc = osc;
+    if (keepFocus) return;
     const existing = arrangement.panels.indexOf(id);
     if (existing >= 0 && existing !== index) {
       if (arrangement.locked && existing > 0) {
@@ -158,8 +170,6 @@
       }
       [arrangement.panels[index], arrangement.panels[existing]] = [arrangement.panels[existing], arrangement.panels[index]];
     } else arrangement.panels[index] = id;
-    const osc = ['a', 'b', 'c'].indexOf(id);
-    if (osc >= 0) selectedOsc = osc;
   }
   function selectSource(source: number, reveal = false) {
     ui.source = source;
@@ -204,10 +214,31 @@
     current.mobileKeys = !showKeys;
     if (!showKeys && current.keyboard === 'hidden') current.keyboard = 'normal';
   }
+  function enterFullScreen() {
+    ui.inspector = null;
+    mobileFocus = true;
+  }
+  function exitFullScreen() {
+    mobileFocus = false;
+    focusPanel = null;
+    focusMod = false;
+  }
 </script>
 
-<div class="hb" data-layout={layout}>
-  <header class="hb-header">
+{#snippet screenActions(title: string, expand: () => void)}
+  {#if fullScreen}
+    <button aria-expanded={showKeys} onclick={toggleMobileKeys}>Keys</button>
+    <button class="hb-focus-done" aria-label="Exit full screen" onclick={exitFullScreen}>Done</button>
+  {:else}
+    <button class="hb-mobile-focus" aria-label={`Full screen ${title}`} onclick={expand}>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 2H2v4m8-4h4v4m0 4v4h-4m-8-4v4h4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Full screen</span>
+    </button>
+  {/if}
+{/snippet}
+
+<div class="hb" class:mobile-fullscreen={fullScreen} data-layout={layout}>
+  <header class="hb-header" hidden={fullScreen}>
     <div class="hb-brand">
       <img src={`${import.meta.env.BASE_URL}hummingbird.svg`} alt="" width="34" height="34" />
       <h1>Hummingbird <span>Synth</span></h1>
@@ -225,7 +256,7 @@
     </div>
   </header>
 
-  <div class="hb-navigation">
+  <div class="hb-navigation" hidden={fullScreen}>
     {#if handheld}
       <select class="hb-workspace-picker" aria-label="Workspace" value={current.id} onchange={(e) => selectWorkspace(e.currentTarget.value)}>
         {#each ui.data.workspaces as ws (ws.id)}<option value={ws.id}>{ws.name}</option>{/each}
@@ -271,21 +302,47 @@
     {:else if edit}
       <div class="hb-overlay"><WorkspaceEditor {current} {layout} onclose={() => edit = false} {onclassic} /></div>
     {:else if sampleEditor.osc !== null}
-      <div class="hb-overlay sample-view">
+      {#snippet sampleView()}
         {#await import('../../sampler/SampleEditor.svelte') then { default: SampleEditor }}<SampleEditor />{/await}
-      </div>
-    {:else if focusMod && modulationPanel}
-      <div class="hb-overlay">
-        <div class="hb-row hb-full-bar"><span>{selectedSource}</span><button onclick={() => focusMod = false}>Close editor</button></div>
-        <Panel id={modulationPanel} {handheld} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
-      </div>
+      {/snippet}
+      {#if handheld}
+        <div class="hb-overlay hb-focus-frame" data-touch-region>
+          <div class="hb-panelbar">
+            <h2 class="hb-focus-title">Sample editor</h2>
+            <div class="hb-panelactions">
+              <TouchEdit />
+              {@render screenActions('Sample editor', enterFullScreen)}
+            </div>
+          </div>
+          <div class="hb-panelbody hb-sample-body">{@render sampleView()}</div>
+        </div>
+      {:else}
+        <div class="hb-overlay sample-view">{@render sampleView()}</div>
+      {/if}
     {:else}
-      <div class="hb-grid" class:stacked={stacked && visible.length > 1} style:--proportions={proportions}
+      {#if focusMod && modulationPanel}
+        <div class="hb-overlay hb-focus-frame" data-touch-region>
+          <div class="hb-panelbar">
+            <h2 class="hb-focus-title">{selectedSource}</h2>
+            <div class="hb-panelactions">
+              <TouchEdit />
+              {#if handheld}{@render screenActions(selectedSource, enterFullScreen)}
+              {:else}<button onclick={() => focusMod = false}>Close editor</button>{/if}
+            </div>
+          </div>
+          <div class="hb-panelbody">
+            <Panel id={modulationPanel} {handheld} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
+          </div>
+        </div>
+      {/if}
+      <div class="hb-grid" hidden={focusMod && !!modulationPanel} class:stacked={stacked && visible.length > 1} style:--proportions={proportions}
         style:--row-proportions={rowProportions} style:--stack-height={`${visible.length * 285 + (visible.length - 1) * 7}px`}>
         {#each visible as id, i (id)}
-          <section class="hb-cell" style:--module-color={colors[id] ?? 'var(--accent)'} aria-label={`${PANELS[id]} panel`}>
+          <section class="hb-cell" data-touch-region style:--module-color={colors[id] ?? 'var(--accent)'} aria-label={`${PANELS[id]} panel`}>
             <header class="hb-panelbar">
-              {#if handheld && !editorAdjacent}
+              {#if fullScreen}
+                <h2 class="hb-focus-title">{PANELS[id]}</h2>
+              {:else if handheld && !editorAdjacent}
                 <select class="hb-module-picker" aria-label={i === 0 ? 'Module' : 'Second module'} value={id}
                   disabled={i > 0 && arrangement.locked} onchange={(e) => {
                     selectModule(e.currentTarget.value as PanelId, i);
@@ -298,6 +355,7 @@
                   title="Use this panel for module shortcuts" onclick={() => target = i}><i></i>{PANELS[id]}</button>
               {/if}
               <div class="hb-panelactions">
+                <TouchEdit />
                 {#if !focusPanel && !editorAdjacent && !handheld}
                   <select title="Replace panel" aria-label={`Panel ${i + 1} module`} value="" disabled={i > 0 && arrangement.locked} onchange={(e) => {
                     if (e.currentTarget.value) selectModule(e.currentTarget.value as PanelId, i);
@@ -308,7 +366,9 @@
                   </select>
                 {/if}
                 {#if i === 1 && !editorAdjacent}<button aria-label="Lock secondary panel" aria-pressed={arrangement.locked} onclick={() => arrangement.locked = !arrangement.locked}>{arrangement.locked ? 'Locked' : 'Lock'}</button>{/if}
-                {#if !handheld || split || focusPanel}<button class="hb-focus" title={focusPanel ? 'Restore panels' : 'Expand panel'} aria-label={focusPanel ? 'Restore panels' : `Expand ${PANELS[id]}`} onclick={() => focusPanel = focusPanel ? null : id}>
+                {#if handheld}
+                  {@render screenActions(PANELS[id], () => { focusPanel = id; enterFullScreen(); })}
+                {:else}<button class="hb-focus" title={focusPanel ? 'Restore panels' : 'Expand panel'} aria-label={focusPanel ? 'Restore panels' : `Expand ${PANELS[id]}`} onclick={() => focusPanel = focusPanel ? null : id}>
                   <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d={focusPanel ? 'M2 6h4V2m8 4h-4V2m4 8h-4v4m-8-4h4v4' : 'M6 2H2v4m8-4h4v4m0 4v4h-4m-8-4v4h4'} fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>{/if}
               </div>
@@ -322,17 +382,18 @@
     {/if}
   </main>
 
-  <section class="hb-dock" hidden={!showDock} aria-label="Modulation dock" style:--mod-source={sourceColor(ui.source)}>
+  <section class="hb-dock" hidden={fullScreen ? !ui.inspector : !showDock} aria-label="Modulation dock" style:--mod-source={sourceColor(ui.source)}>
     {#if ui.inspector}
       <div class="hb-inspector">
         <div class="hb-row hb-full-bar"><strong>{ui.inspector.key ? PARAMS[PARAM_ID[ui.inspector.key]].name : selectedSource}</strong><button onclick={() => ui.inspector = null}>Close</button></div>
         <Routings compact keyFilter={ui.inspector.key} sourceFilter={ui.inspector.source} onmodule={goToParam} onsource={(s) => selectSource(s, true)} />
       </div>
     {:else if current.dock === 'expanded' && !focusMod}
-      <div class="hb-dock-editor" style:max-height={`${current.dockHeight}dvh`}>
+      <div class="hb-dock-editor" data-touch-region style:max-height={`${current.dockHeight}dvh`}>
         <div class="hb-row hb-full-bar">
           <SourceHandle source={ui.source} label={selectedSource} />
-          {#if modulationPanel}<button onclick={() => focusMod = true}>Expand editor</button>{/if}
+          <TouchEdit />
+          {#if modulationPanel}<button onclick={() => { focusMod = true; if (handheld) enterFullScreen(); }}>{handheld ? 'Full screen' : 'Expand editor'}</button>{/if}
         </div>
         {#if modulationPanel}
           <Panel id={modulationPanel} {handheld} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
@@ -341,7 +402,7 @@
         {/if}
       </div>
     {/if}
-    <div class="hb-dockbar">
+    <div class="hb-dockbar" hidden={fullScreen}>
       <button aria-expanded={current.dock === 'expanded'} onclick={() => { current.dock = current.dock === 'expanded' ? 'collapsed' : 'expanded'; focusMod = false; ui.inspector = null; }}>
         {#if handheld}{current.dock === 'expanded' ? 'Hide editor' : 'Edit source'}
         {:else}<span aria-hidden="true">⌁</span> <b>Modulation</b>{/if}
@@ -370,8 +431,8 @@
       </div>
     </div>
   </section>
-  <footer class="hb-footer">
-    <div class="hb-play-controls" hidden={handheld && !playControls}>
+  <footer class="hb-footer" hidden={fullScreen && !showKeys}>
+    <div class="hb-play-controls" hidden={handheld && (fullScreen || !playControls)}>
       {#if handheld && playControls}<Transport />{/if}
       <Audition {synth} />
     </div>
@@ -379,7 +440,7 @@
       <PerformanceKeys {synth} size={showKeys ? current.keyboard : 'hidden'} compact={layout === 'compact'} {handheld} onsize={(value) => current.keyboard = value} />
     </div>
     {#if handheld}
-      <nav class="hb-drawer-bar" aria-label="Playing and modulation">
+      <nav class="hb-drawer-bar" hidden={fullScreen} aria-label="Playing and modulation">
         <button aria-expanded={showKeys} onclick={toggleMobileKeys}>Keys</button>
         <button aria-expanded={showDock} onclick={toggleMobileDock}>Modulation{ui.assigning ? ' · Assigning' : ''}</button>
         <button aria-expanded={playControls} onclick={() => playControls = !playControls}>Playback</button>

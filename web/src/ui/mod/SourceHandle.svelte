@@ -5,22 +5,27 @@
   import type { Synth } from '../../synth';
   import { sourceColor } from './sources';
   import { startModDrag } from './drag';
+  import { adaptiveControls } from '../adaptive/instrument.svelte';
 
   /** `bare`: just the label, tight (for numbered handles grouped under one name). */
   let { source, label = '', bare = false }: { source: number; label?: string; bare?: boolean } = $props();
   const synth = getContext<Synth>('synth');
+  const adaptive = adaptiveControls();
   const name = $derived(SOURCES[source] as string);
   const color = $derived(sourceColor(source));
 </script>
 
 <button
   class="handle"
+  class:touch-scroll={!!adaptive}
   class:bare
   style:--c={color}
   aria-label={`Drag ${name} onto a control to modulate it`}
   title={`Drag ${name} onto a knob to modulate it`}
   data-source={name}
-  onpointerdown={(e) => startModDrag(e, source, name, color, synth.matrix)}
+  onpointerdown={(e) => {
+    if (!adaptive || e.pointerType !== 'touch') startModDrag(e, source, name, color, synth.matrix);
+  }}
 >
   {#if !bare}
     <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">
@@ -55,6 +60,7 @@
     font: 600 9.5px var(--font-num);
     letter-spacing: 0;
   }
+  .handle.touch-scroll { touch-action: pan-y pinch-zoom; }
   .handle:active {
     cursor: grabbing;
   }

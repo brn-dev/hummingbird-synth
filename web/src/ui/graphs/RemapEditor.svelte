@@ -66,6 +66,7 @@
 <svg
   bind:this={svg}
   class="remap"
+  data-freehand
   {width}
   {height}
   role="img"

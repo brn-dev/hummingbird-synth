@@ -1,6 +1,6 @@
 <!--
   A rotary control bound to one parameter.
-  Drag up/down (Shift: fine), scroll, or use the arrow keys; double-click
+  Drag up/down with a mouse (Shift: fine), sideways with a finger, or use the arrow keys. Double-click
   resets to the default; Ctrl/Cmd-click types a value. The element is an
   ARIA slider named after the parameter's full name, e.g. "Osc A Level".
 
@@ -171,40 +171,59 @@
   let dragX = 0;
   let dragValue = 0;
   let pointer: number | null = null;
+  let touchDrag = false;
+  let scrolling = false;
   let moved = false;
   let valueTap = false;
+  const TOUCH_SLOP = 8;
   /** Slot whose amount an Alt-drag is changing, or -1. */
   let dragSlot = -1;
   function onpointerdown(e: PointerEvent): void {
     if (e.button !== 0 || pointer !== null || (e.target as HTMLElement).tagName === 'INPUT') return;
     const el = e.currentTarget as HTMLElement;
-    el.focus();
-    if (adaptive?.assigning && modulatable) {
-      e.preventDefault();
-      adaptive.assign(param);
-      return;
-    }
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      startEdit();
-      return;
+    touchDrag = !!adaptive && e.pointerType === 'touch';
+    if (!touchDrag) {
+      el.focus({ preventScroll: true });
+      if (adaptive?.assigning && modulatable) {
+        e.preventDefault();
+        adaptive.assign(param);
+        return;
+      }
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        startEdit();
+        return;
+      }
     }
     el.setPointerCapture(e.pointerId);
     pointer = e.pointerId;
+    scrolling = false;
     moved = false;
     valueTap = !!(e.target as Element).closest('.value');
     dragFrom = e.clientY;
     dragX = e.clientX;
     dragSlot = e.altKey && mods.length ? mods[0].slot : -1;
     dragValue = dragSlot >= 0 ? (synth!.matrix.slots[dragSlot]?.amount ?? 0) : value;
-    e.preventDefault();
+    if (!touchDrag) e.preventDefault();
   }
   function onpointermove(e: PointerEvent): void {
     const el = e.currentTarget as HTMLElement;
-    if (pointer !== e.pointerId || !el.hasPointerCapture(e.pointerId)) return;
-    const delta = linear ? e.clientX - dragX : dragFrom - e.clientY;
-    if (!moved && Math.abs(delta) < 3) return;
+    if (pointer !== e.pointerId || !el.hasPointerCapture(e.pointerId) || scrolling) return;
+    const dx = e.clientX - dragX;
+    const dy = dragFrom - e.clientY;
+    let delta = linear ? dx : dy;
+    if (touchDrag) {
+      if (!moved) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < TOUCH_SLOP) return;
+        if (Math.abs(dx) < Math.abs(dy) * 1.3) {
+          scrolling = true;
+          return;
+        }
+      }
+      delta = Math.sign(dx) * Math.max(0, Math.abs(dx) - TOUCH_SLOP);
+    } else if (!moved && Math.abs(delta) < 3) return;
     moved = true;
+    if (adaptive?.assigning && modulatable) return;
     const px = e.shiftKey || adaptive?.fine ? 1200 : 200;
     const v = dragValue + delta / px * (range ? range[1] - range[0] : 1);
     if (dragSlot >= 0) synth!.matrix.update(dragSlot, { amount: Math.fround(Math.max(-1, Math.min(1, v))) });
@@ -214,7 +233,9 @@
   function end(e: PointerEvent) {
     if (pointer !== e.pointerId) return;
     pointer = null;
-    if (e.type === 'pointerup' && adaptive && !moved && valueTap) startEdit();
+    if (e.type !== 'pointerup' || !adaptive || moved || scrolling) return;
+    if (touchDrag && adaptive.assigning && modulatable) adaptive.assign(param);
+    else if (valueTap) startEdit();
   }
   function onwheel(e: WheelEvent): void {
     e.preventDefault();
@@ -271,7 +292,10 @@
   function startEdit(): void {
     draft = text;
     editing = true;
-    queueMicrotask(() => input?.select());
+    queueMicrotask(() => {
+      input?.focus({ preventScroll: true });
+      input?.select();
+    });
   }
   function commit(): void {
     if (!editing) return;
@@ -295,6 +319,7 @@
   class:learning
   class:inline
   class:linear
+  class:touch-scroll={!!adaptive}
   class:armed={adaptive?.assigning && modulatable}
   data-param={param}
   data-explain={param}
@@ -309,7 +334,7 @@
   {onwheel}
   {onkeydown}
   {oncontextmenu}
-  ondblclick={() => { if (!adaptive?.assigning) set(info.def); }}
+  ondblclick={() => { if (!touchDrag && !adaptive?.assigning) set(info.def); }}
 >
   {#if linear}
     <div class="linear-track" aria-hidden="true">
@@ -387,6 +412,7 @@
   .knob:focus-visible {
     box-shadow: 0 0 0 2px var(--knob-color);
   }
+  .knob.touch-scroll { touch-action: pan-y pinch-zoom; }
   .knob.armed {
     outline: 1px dashed var(--lfo);
     cursor: crosshair;

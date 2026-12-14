@@ -264,7 +264,7 @@
     <button class="done" onclick={() => sampleEditor.close()}>Done</button>
   </div>
   <div class="wave">
-    <canvas bind:this={canvas} style:--wave={color} aria-label="The recording: drag markers; double-click adds a slice, Alt-click removes one; scroll to zoom" {onpointerdown} {onpointermove} {onpointerup} {ondblclick} {onwheel}></canvas>
+    <canvas bind:this={canvas} data-freehand style:--wave={color} aria-label="The recording: drag markers; double-click adds a slice, Alt-click removes one; scroll to zoom" {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup} {ondblclick} {onwheel}></canvas>
   </div>
   <div class="controls">
     <Knob param={k('smp_start')} size={30} {color} />

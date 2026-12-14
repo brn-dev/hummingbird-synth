@@ -105,13 +105,60 @@ try {
     const context = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
     const p = await open(context);
     await enable(p);
+    const stage = p.locator('.hb-stage');
+    const body = stage.locator('.hb-panelbody');
+    const normalTop = (await stage.boundingBox()).y;
+    await button(p, 'Full screen Oscillator A').tap();
+    assert.ok((await stage.boundingBox()).y < normalTop - 60);
+    assert.equal(await p.locator('.hb-header').isVisible(), false);
+    assert.equal(await p.getByLabel('Workspace', { exact: true }).isVisible(), false);
+    assert.equal(await p.locator('.hb-footer').isVisible(), false);
     await button(p, 'Keys').tap();
     await p.getByRole('group', { name: 'Keyboard', exact: true }).waitFor();
+    await button(p, 'Exit full screen').tap();
+    assert.equal(await p.locator('.hb-header').isVisible(), true);
+    assert.equal(await p.getByRole('group', { name: 'Keyboard', exact: true }).isVisible(), true);
     await p.getByRole('navigation', { name: 'Playing and modulation' }).getByRole('button', { name: 'Keys' }).tap();
     assert.equal(await p.getByRole('group', { name: 'Keyboard', exact: true }).isVisible(), false);
+    console.log('PASS phone full screen and optional keyboard, with workspace restored on exit');
+
+    const touch = await context.newCDPSession(p);
+    const dispatch = (type, points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    const point = async (target, id, y = 0.85) => {
+      await target.scrollIntoViewIfNeeded();
+      const r = await target.boundingBox();
+      return { x: r.x + r.width / 2, y: r.y + r.height * y, id };
+    };
     const later = (key, n) => p.evaluate(({ key, n }) => window.__synth.setParam(key, n), { key, n });
-    await pinParam(p, 'osc.a.wt_pos');
+    const key = 'osc.a.wt_pos';
+    await later(key, 0.3);
     await warp(p).tap();
+    await body.evaluate((element) => { element.scrollTop = 0; });
+    const dialPoint = await point(param(p, key), 1, 0.4);
+    const swipeUp = async (from) => {
+      await dispatch('touchStart', [from]);
+      for (const distance of [16, 36, 64, 96]) await dispatch('touchMove', [{ ...from, y: from.y - distance }]);
+      await dispatch('touchEnd', []);
+    };
+    await swipeUp(dialPoint);
+    await p.waitForFunction(() => document.querySelector('.hb-panelbody').scrollTop > 25);
+    assertNear(await value(p, key), 0.3);
+    const bounds = await body.boundingBox();
+    // Let Chrome settle any momentum, then start the next swipe in the control-free lane.
+    await p.waitForFunction(async () => {
+      const element = document.querySelector('.hb-panelbody');
+      const old = element.scrollTop;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      return old === element.scrollTop;
+    });
+    await body.evaluate((element) => { element.scrollTop = 0; });
+    await swipeUp({ x: bounds.x + bounds.width - 9, y: bounds.y + bounds.height - 65, id: 2 });
+    await p.waitForFunction(() => document.querySelector('.hb-panelbody').scrollTop > 25);
+    assertNear(await value(p, key), 0.3);
+    console.log('PASS vertical swipes on a knob and in the scroll lane leave the value alone');
+
+    await pinParam(p, 'osc.a.wt_pos');
+    if (!(await p.locator('.osc .disclosure[open]').count())) await warp(p).tap();
     await pinParam(p, 'osc.a.warp1_amount');
     await chooseModule(p, 'filter1');
     await pinParam(p, 'filter.1.cutoff');
@@ -140,8 +187,14 @@ try {
     await p.locator('[data-param="osc.a.warp1_mode"]').selectOption({ label: 'FM <- B' });
     await button(p, 'Modulation').tap();
     await p.getByLabel('Modulation source', { exact: true }).selectOption({ label: 'LFO 1' });
+    await button(mod(p), 'Edit source').tap();
+    await button(mod(p), 'Full screen').tap();
+    await stage.getByRole('img', { name: 'LFO 1 shape' }).waitFor();
+    assert.equal(await mod(p).isVisible(), false);
+    await button(p, 'Exit full screen').tap();
+    await button(mod(p), 'Hide editor').tap();
     await button(mod(p), 'Assign').click();
-    await param(p, 'osc.a.warp1_amount').click();
+    await param(p, 'osc.a.warp1_amount').tap();
     const depth = mod(p).getByRole('slider', { name: /^Depth for / });
     await depth.fill('33');
     await button(mod(p), 'Pin depth').click();
@@ -161,13 +214,6 @@ try {
     assert.equal(await pinnedDepth.inputValue(), '33');
     await pinnedDepth.fill('29');
     assertNear((await p.evaluate(() => window.__synth.matrix()))[0].amount, 0.29);
-    const touch = await context.newCDPSession(p);
-    const point = async (target, id, y = 0.85) => {
-      await target.scrollIntoViewIfNeeded();
-      const r = await target.boundingBox();
-      return { x: r.x + r.width / 2, y: r.y + r.height * y, id };
-    };
-    const dispatch = (type, points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points });
     const c = await point(p.locator('.keyboard [data-note="60"]'), 1);
     const e = await point(p.locator('.keyboard [data-note="64"]'), 2);
     const cut = p.locator('[data-pin="filter.1.cutoff"] [role="slider"]');
@@ -178,7 +224,7 @@ try {
     await p.waitForFunction(() => window.__synth.synth.heldNotes.length === 2);
     await p.waitForFunction(() => window.__synth.telemetry().voicesActive >= 2 && window.__synth.telemetry().peakL > 0);
     await dispatch('touchStart', [c, e, d]);
-    await dispatch('touchMove', [c, e, { ...d, y: d.y - 20 }]);
+    await dispatch('touchMove', [c, e, { ...d, x: d.x + 22 }]);
     await p.waitForFunction(() => window.__synth.getParam('filter.1.cutoff') > 0.4);
     assert.equal(await held(p), 2);
     await dispatch('touchCancel', []);
@@ -230,6 +276,11 @@ try {
     await button(p, 'Split').tap();
     await assertLayout(p, 700, 'expanded', 2);
     assert.equal(await p.getByLabel('Second module', { exact: true }).inputValue(), 'pins');
+    await button(p, 'Full screen Quick Edit').tap();
+    await assertLayout(p, 700, 'expanded', 1);
+    await p.getByRole('region', { name: 'Quick Edit panel', exact: true }).waitFor();
+    await button(p, 'Exit full screen').tap();
+    await assertLayout(p, 700, 'expanded', 2);
     await p.reload();
     await assertLayout(p, 700, 'expanded', 2);
     await button(p, 'Split').tap();
@@ -259,11 +310,13 @@ try {
     await enable(p);
     const graph = p.getByRole('img', { name: 'LFO 1 shape' }).first();
     await graph.waitFor();
+    await button(p, 'Edit graph').tap();
     await button(p, 'Add').first().click();
     const box = await graph.boundingBox();
     const beforePoints = await graph.locator('.pt').count();
     await graph.tap({ position: { x: box.width * 0.62, y: box.height * 0.25 } });
     assert.equal(await graph.locator('.pt').count(), beforePoints + 1);
+    await button(p, 'Finish editing').tap();
     await p.locator('[data-param="lfo.1.mode"]').first().selectOption({ label: 'Env' });
     assert.equal(await p.evaluate(() => window.__synth.getPlain('lfo.1.mode')), 2);
     await p.evaluate(() => {
@@ -303,6 +356,8 @@ try {
 
     await workspace(p, 'sequence');
     await enable(p);
+    await p.setViewportSize({ width: 360, height: 640 });
+    await button(p, 'Keys').tap();
     const roll = p.getByRole('application', { name: /^Clip 1:/ }).locator('canvas');
     await roll.waitFor();
     await p.evaluate(() => {
@@ -312,8 +367,43 @@ try {
     });
     const rollBox = await roll.boundingBox();
     const notePos = { x: rollBox.width * 0.06, y: rollBox.height * 0.52 };
+    assert.equal(await button(p, 'Scroll').getAttribute('aria-pressed'), 'true');
+    await roll.tap({ position: notePos });
+    assert.equal(await p.evaluate(() => window.__synth.synth.clips.clips[0].notes.length), 0);
+    await button(p, 'Draw').tap();
+    const rollSwipe = await point(roll, 4, 0.52);
+    const scrollBefore = await body.evaluate((element) => element.scrollTop);
+    await swipeUp(rollSwipe);
+    await p.waitForFunction((before) => document.querySelector('.hb-panelbody').scrollTop > before + 8, scrollBefore);
+    assert.equal(await p.evaluate(() => window.__synth.synth.clips.clips[0].notes.length), 0);
+
+    const velocitySlider = p.getByRole('slider', { name: 'Velocity', exact: true }).first();
+    const initialVelocity = await velocitySlider.inputValue();
+    const velocityPoint = await point(velocitySlider, 5, 0.5);
+    await swipeUp({ ...velocityPoint, x: velocityPoint.x - 16 });
+    assert.equal(await velocitySlider.inputValue(), initialVelocity);
+    await velocitySlider.locator('..').locator('.hit-area').tap({ position: { x: 16, y: 12 } });
+    assert.ok(Number(await velocitySlider.inputValue()) < Number(initialVelocity));
+
+    await p.getByLabel('Automated parameter').selectOption('osc.a.level');
+    const automation = p.getByRole('slider', { name: /^Automation lane 1/ });
+    const getPoints = () => p.evaluate(() => window.__synth.synth.clips.clips[0].lanes[0].points);
+    const priorPoints = await getPoints();
+    await swipeUp(await point(automation, 6, 0.55));
+    assert.deepEqual(await getPoints(), priorPoints);
+    await automation.tap();
+    assert.equal((await getPoints()).length, priorPoints.length + 1);
+    console.log('PASS scrolling across the piano roll, sliders, and automation leaves edits untouched');
+
+    await p.getByRole('navigation', { name: 'Playing and modulation' }).getByRole('button', { name: 'Keys' }).tap();
+    await p.setViewportSize({ width: 700, height: 800 });
+    await assertLayout(p, 700, 'expanded', 1);
+    const unfoldedStageHeight = (await stage.boundingBox()).height;
+    await button(p, 'Full screen Piano roll').tap();
+    assert.ok((await stage.boundingBox()).height > unfoldedStageHeight + 60);
     await roll.tap({ position: notePos });
     await p.waitForFunction(() => window.__synth.synth.clips.clips[0].notes.length === 1);
+    await button(p, 'Exit full screen').tap();
     await button(p, 'Playback').tap();
     await p.getByLabel('Audition mode').selectOption({ label: 'Selected clip' });
     await button(p, 'Audition').click();
@@ -322,9 +412,18 @@ try {
     await button(p, 'Stop audition').click();
     await button(p, 'Playback').tap();
     await button(p, 'Erase').click();
-    await roll.tap({ position: notePos });
+    const noteCenter = await roll.evaluate((canvas) => {
+      const { length, notes: [note] } = window.__synth.synth.clips.clips[0];
+      const { width, height } = canvas.getBoundingClientRect();
+      const rows = Number(canvas.dataset.rows);
+      return {
+        x: ((note.start + note.length / 2) / length) * width,
+        y: ((Number(canvas.dataset.low) + rows - note.key - 0.5) / rows) * height,
+      };
+    });
+    await roll.tap({ position: noteCenter });
     await p.waitForFunction(() => window.__synth.synth.clips.clips[0].notes.length === 0);
-    console.log('PASS piano-roll touch draw and erase, plus audition with clip playback disabled');
+    console.log('PASS full-screen piano roll on a foldable, touch draw and erase, and clip audition');
 
     await p.evaluate(() => navigator.serviceWorker.ready);
     const installed = await p.evaluate(async () => {

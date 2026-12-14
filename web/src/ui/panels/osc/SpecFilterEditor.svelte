@@ -47,6 +47,7 @@
 <div class="editor">
   <canvas
     bind:this={canvas}
+    data-freehand
     style:--c={color}
     aria-label="Spectral filter: draw the gain across frequency"
     onpointerdown={(e) => {

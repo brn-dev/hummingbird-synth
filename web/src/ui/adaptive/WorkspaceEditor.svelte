@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TouchRange from './TouchRange.svelte';
   import { download, pick } from '../browser/files';
   import { adaptiveControls } from './instrument.svelte';
   import { decodeWorkspaces, defaults, PANELS, workspace, type Arrangement, type Dock, type KeyboardSize, type Layout, type Panel, type Workspace } from './workspaces';
@@ -60,9 +61,9 @@
     <label>Keyboard <select value={current.keyboard} onchange={(e) => current.keyboard = eValue(e) as KeyboardSize}><option value="normal">Normal</option><option value="compact">Compact</option><option value="expanded">Expanded</option><option value="hidden">Hidden</option></select></label>
     <label>Modulation dock <select value={current.dock} onchange={(e) => current.dock = eValue(e) as Dock}><option value="collapsed">Collapsed</option><option value="expanded">Expanded</option><option value="hidden">Hidden</option></select></label>
     <label>Waveform view <select value={current.wave} onchange={(e) => current.wave = eValue(e) as Workspace['wave']}><option value="2d">2D</option><option value="3d">3D</option></select></label>
-    <label>Dock height <input type="range" min="20" max="55" value={current.dockHeight} oninput={(e) => current.dockHeight = Number(eValue(e))} /></label>
+    <label>Dock height <TouchRange min="20" max="55" value={current.dockHeight} oninput={(e) => current.dockHeight = Number(eValue(e))} /></label>
     {#if arrangement.panels.length > 1}
-      <label>First panel share <input type="range" min="35" max="65" step="5" value={arrangement.split}
+      <label>First panel share <TouchRange min="35" max="65" step="5" value={arrangement.split}
         oninput={(e) => arrangement.split = Number(eValue(e))} /></label>
       <button aria-pressed={arrangement.locked} onclick={() => arrangement.locked = !arrangement.locked}>{arrangement.locked ? 'Secondary panel locked' : 'Lock secondary panel'}</button>
     {/if}

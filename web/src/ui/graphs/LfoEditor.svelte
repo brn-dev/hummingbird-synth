@@ -205,6 +205,7 @@
 <svg
   bind:this={svg}
   class="lfo-editor"
+  data-freehand={kind === 'trace' ? undefined : ''}
   {width}
   {height}
   viewBox={`0 0 ${width} ${height}`}

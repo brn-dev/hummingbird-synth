@@ -1,5 +1,6 @@
 <!-- GLOBAL page: quality, tempo and rate scaling, tuning, the keyboard, velocity, bend range, voices, MIDI and master. -->
 <script lang="ts">
+  import TouchRange from '../adaptive/TouchRange.svelte';
   import { getContext, onMount } from 'svelte';
   import { PARAMS, PARAM_ID } from '../../gen/params';
   import { TEL } from '../../gen/protocol';
@@ -315,7 +316,7 @@
     <p role="status">{linkText}</p>
     {#if link.on}
       <label class="nudge" title="If this tab sounds early or late against the others (Bluetooth speakers, some embedded browsers delay the sound without saying so), move it until they line up by ear"
-        >Nudge <input type="range" min="-300" max="300" step="1" value={link.nudge} aria-label="Nudge this tab later or earlier, in ms" oninput={(e) => synth.link.setNudge(Number(e.currentTarget.value))} /><span
+        >Nudge <TouchRange min="-300" max="300" step="1" value={link.nudge} aria-label="Nudge this tab later or earlier, in ms" oninput={(e) => synth.link.setNudge(Number(e.currentTarget.value))} /><span
           >{link.nudge > 0 ? `+${link.nudge}` : link.nudge} ms</span
         ></label
       >

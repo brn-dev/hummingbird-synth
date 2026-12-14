@@ -4,9 +4,13 @@
   import { PARAMS, PARAM_ID, type ParamKey } from '../../../gen/params';
   import type { ParamBank } from '../../../state/bank';
   import { format } from '../../../state/param-math';
+  import { adaptiveControls } from '../../adaptive/instrument.svelte';
+  import { ScrollGesture } from '../../touch-gesture';
 
   let { x, y, color = 'var(--accent)' }: { x: ParamKey; y: ParamKey; color?: string } = $props();
   const bank = getContext<ParamBank>('bank');
+  const adaptive = adaptiveControls();
+  const gesture = new ScrollGesture();
   const px = $derived(PARAMS[PARAM_ID[x]]);
   const py = $derived(PARAMS[PARAM_ID[y]]);
   let vx = $state(0);
@@ -20,6 +24,7 @@
     return bank.subscribe(py.id, (v) => (vy = v));
   });
   let el = $state<HTMLElement>();
+  let pointer: number | null = null;
   function set(e: PointerEvent): void {
     const r = el!.getBoundingClientRect();
     bank.set(px.id, Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)));
@@ -35,10 +40,21 @@
     e.preventDefault();
     e.stopPropagation();
   }
+  function begin(e: PointerEvent): void {
+    el!.setPointerCapture(e.pointerId);
+    pointer = e.pointerId;
+    set(e);
+  }
+  function end(e: PointerEvent): void {
+    const tap = gesture.finish(e);
+    if (tap) set(tap);
+    if (pointer === e.pointerId) pointer = null;
+  }
 </script>
 
 <div
   class="pad"
+  class:touch-scroll={!!adaptive}
   bind:this={el}
   role="slider"
   tabindex="0"
@@ -49,10 +65,16 @@
   data-explain="xy"
   style:--c={color}
   onpointerdown={(e) => {
-    el!.setPointerCapture(e.pointerId);
-    set(e);
+    if (e.button === 0 && pointer === null && !(adaptive && gesture.defer(e))) begin(e);
   }}
-  onpointermove={(e) => el!.hasPointerCapture(e.pointerId) && set(e)}
+  onpointermove={(e) => {
+    const start = gesture.drag(e);
+    if (start) begin(start);
+    if (pointer === e.pointerId && el!.hasPointerCapture(e.pointerId)) set(e);
+  }}
+  onpointerup={end}
+  onpointercancel={end}
+  onlostpointercapture={end}
   onkeydown={key}
 >
   <div class="dot" style:left={`${vx * 100}%`} style:bottom={`${vy * 100}%`}></div>
@@ -78,6 +100,7 @@
   .pad:focus-visible {
     border-color: var(--c);
   }
+  .pad.touch-scroll { touch-action: pan-y pinch-zoom; }
   .dot {
     position: absolute;
     width: 10px;

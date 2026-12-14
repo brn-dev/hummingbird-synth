@@ -145,8 +145,8 @@
 </script>
 
 <div class="bins" style:--bar={color}>
-  <div class="cv"><canvas bind:this={magCanvas} class="mag" aria-label="Harmonic amplitudes: drag to set" onpointerdown={(e) => down(e, 'mag')} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas></div>
-  <div class="cv"><canvas bind:this={phCanvas} class="phase" aria-label="Harmonic phases: drag to set" onpointerdown={(e) => down(e, 'phase')} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas></div>
+  <div class="cv"><canvas bind:this={magCanvas} class="mag" data-freehand aria-label="Harmonic amplitudes: drag to set" onpointerdown={(e) => down(e, 'mag')} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas></div>
+  <div class="cv"><canvas bind:this={phCanvas} class="phase" data-freehand aria-label="Harmonic phases: drag to set" onpointerdown={(e) => down(e, 'phase')} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas></div>
 </div>
 
 <style>

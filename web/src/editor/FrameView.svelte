@@ -160,6 +160,7 @@
 <canvas
   bind:this={canvas}
   class="frame-view"
+  data-freehand
   style:--wave={color}
   aria-label={label}
   {onpointerdown}

@@ -6,6 +6,8 @@
 -->
 <script lang="ts">
   import { fitCanvas } from '../frame';
+  import { adaptiveControls } from '../adaptive/instrument.svelte';
+  import { ScrollGesture } from '../touch-gesture';
 
   let {
     values,
@@ -34,6 +36,8 @@
   } = $props();
 
   let canvas = $state<HTMLCanvasElement>();
+  const adaptive = adaptiveControls();
+  const gesture = new ScrollGesture();
   /** The step the keyboard edits (shown while focused). */
   let cur = $state(0);
   let focused = $state(false);
@@ -125,12 +129,23 @@
     onchange(i, v);
     last = [i, v];
   }
+  function begin(e: PointerEvent): void {
+    canvas!.setPointerCapture(e.pointerId);
+    last = null;
+    set(e);
+  }
+  function end(e: PointerEvent): void {
+    const tap = gesture.finish(e);
+    if (tap) set(tap);
+    last = null;
+  }
 </script>
 
 <div class="bars">
   <span class="label">{label}</span>
   <canvas
     bind:this={canvas}
+    class:touch-scroll={!!adaptive}
     style:height={`${height}px`}
     style:--c={color}
     tabindex="0"
@@ -144,12 +159,16 @@
     onfocus={() => (focused = true)}
     onblur={() => (focused = false)}
     onpointerdown={(e) => {
-      canvas!.setPointerCapture(e.pointerId);
-      last = null;
-      set(e);
+      if (e.button === 0 && !(adaptive && gesture.defer(e))) begin(e);
     }}
-    onpointermove={(e) => canvas!.hasPointerCapture(e.pointerId) && set(e)}
-    onpointerup={() => (last = null)}
+    onpointermove={(e) => {
+      const start = gesture.drag(e);
+      if (start) begin(start);
+      if (canvas!.hasPointerCapture(e.pointerId) && last) set(e);
+    }}
+    onpointerup={end}
+    onpointercancel={end}
+    onlostpointercapture={end}
   ></canvas>
 </div>
 
@@ -176,4 +195,5 @@
     cursor: ns-resize;
     touch-action: none;
   }
+  canvas.touch-scroll { touch-action: pan-y pinch-zoom; }
 </style>

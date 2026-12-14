@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TouchRange from './TouchRange.svelte';
   import { onMount } from 'svelte';
   import { FLAG, PARAMS, PARAM_ID, type ParamKey } from '../../gen/params';
   import { SOURCES } from '../../gen/protocol';
@@ -80,7 +81,7 @@
         </div>
         <div class="depth">
           <label for={`depth-${compact ? 'inspect' : 'matrix'}-${index}`}>Depth</label>
-          <input id={`depth-${compact ? 'inspect' : 'matrix'}-${index}`} type="range" min="-100" max="100" value={slot.amount * 100}
+          <TouchRange id={`depth-${compact ? 'inspect' : 'matrix'}-${index}`} min="-100" max="100" value={slot.amount * 100}
             aria-label={`Depth for ${PARAMS[slot.dest].name}`}
             oninput={(e) => matrix.update(index, { amount: Math.fround(Number(e.currentTarget.value) / 100) })} />
           <output>{pct(slot.amount)}</output>
@@ -94,8 +95,8 @@
         </div>
         {#if more === index}
           <div class="details">
-            <label>Curve <input type="range" min="-100" max="100" value={slot.curve * 100} oninput={(e) => matrix.update(index, { curve: Number(e.currentTarget.value) / 100 })} /> {pct(slot.curve)}</label>
-            <label>Output <input type="range" min="0" max="100" value={slot.output * 100} oninput={(e) => matrix.update(index, { output: Number(e.currentTarget.value) / 100 })} /> {pct(slot.output)}</label>
+            <label>Curve <TouchRange min="-100" max="100" value={slot.curve * 100} oninput={(e) => matrix.update(index, { curve: Number(e.currentTarget.value) / 100 })} /> {pct(slot.curve)}</label>
+            <label>Output <TouchRange min="0" max="100" value={slot.output * 100} oninput={(e) => matrix.update(index, { output: Number(e.currentTarget.value) / 100 })} /> {pct(slot.output)}</label>
             <label>Aux source <select value={slot.aux} onchange={(e) => matrix.update(index, { aux: Number(e.currentTarget.value) })}><option value="0">None</option>{@render sourceOptions()}</select></label>
           </div>
         {/if}
@@ -117,6 +118,6 @@
   .endpoints, .routing-actions { flex-wrap: wrap; }
   .endpoints .source { color: var(--source); }
   .depth, .details label { display: grid; grid-template-columns: auto minmax(0, 1fr) 4ch; align-items: center; gap: 6px; color: var(--text-dim); }
-  .depth input, .details input { width: 100%; accent-color: var(--source); }
+  .depth :global(input), .details :global(input) { width: 100%; accent-color: var(--source); }
   output { font-family: var(--font-num); }
 </style>

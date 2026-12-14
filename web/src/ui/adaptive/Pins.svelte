@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TouchRange from './TouchRange.svelte';
   import { PARAMS, PARAM_ID, type ParamKey } from '../../gen/params';
   import Knob from '../primitives/Knob.svelte';
   import Select from '../primitives/Select.svelte';
@@ -89,7 +90,7 @@
           {#if ui.available(pin)}
             {#if route}
               <label class="depth">{pin.label || `${pin.route} → ${info.name}`}
-                <input type="range" min="-100" max="100" value={route.slot.amount * 100}
+                <TouchRange min="-100" max="100" value={route.slot.amount * 100}
                   oninput={(e) => ui.synth.matrix.update(route.index, { amount: Math.fround(e.currentTarget.valueAsNumber / 100) })} />
                 <output>{Math.round(route.slot.amount * 100)}%</output>
               </label>

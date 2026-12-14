@@ -10,9 +10,13 @@
   import { TEL } from '../../gen/protocol';
   import type { Synth } from '../../synth';
   import { fitCanvas, onFrame } from '../frame';
+  import { adaptiveControls } from '../adaptive/instrument.svelte';
+  import { ScrollGesture } from '../touch-gesture';
 
   let { slot, lane, color = 'var(--ctl)' }: { slot: number; lane: number; color?: string } = $props();
   const synth = getContext<Synth>('synth');
+  const adaptive = adaptiveControls();
+  const gesture = new ScrollGesture();
   let canvas = $state<HTMLCanvasElement>();
   let version = $state(0);
   /** The keyboard's place along the clip, in beats (drawn while focused). */
@@ -148,13 +152,17 @@
   }
   function onpointerdown(e: PointerEvent): void {
     if (!data().param || e.button !== 0) return;
+    if (adaptive && gesture.defer(e)) return;
+    editAt(e, true);
+  }
+  function editAt(e: PointerEvent, capture: boolean): void {
     const p = at(e);
     const i = near(p);
     if (i >= 0 && e.altKey) {
       synth.clips.edit(slot, (c) => c.lanes[lane].points.splice(i, 1));
       return;
     }
-    canvas!.setPointerCapture(e.pointerId);
+    if (capture) canvas!.setPointerCapture(e.pointerId);
     if (i >= 0) dragging = i;
     else {
       synth.clips.edit(slot, (c) => c.lanes[lane].points.push(p));
@@ -162,16 +170,24 @@
     }
   }
   function onpointermove(e: PointerEvent): void {
+    const start = gesture.drag(e);
+    if (start && data().param) editAt(start, true);
     if (dragging < 0 || !canvas!.hasPointerCapture(e.pointerId)) return;
     const p = at(e);
     const i = dragging;
     synth.clips.edit(slot, (c) => (c.lanes[lane].points[i] = p));
+  }
+  function end(e: PointerEvent): void {
+    const tap = gesture.finish(e);
+    if (tap && data().param) editAt(tap, false);
+    dragging = -1;
   }
 </script>
 
 <canvas
   bind:this={canvas}
   class="lane"
+  class:touch-scroll={!!adaptive}
   style:--c={color}
   tabindex="0"
   role="slider"
@@ -184,7 +200,9 @@
   onblur={() => (focused = false)}
   {onpointerdown}
   {onpointermove}
-  onpointerup={() => (dragging = -1)}
+  onpointerup={end}
+  onpointercancel={end}
+  onlostpointercapture={end}
 ></canvas>
 
 <style>
@@ -196,4 +214,5 @@
     cursor: crosshair;
     touch-action: none;
   }
+  .lane.touch-scroll { touch-action: pan-y pinch-zoom; }
 </style>

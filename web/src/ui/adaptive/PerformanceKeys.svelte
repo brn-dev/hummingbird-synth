@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TouchRange from './TouchRange.svelte';
   import { onMount } from 'svelte';
   import type { Synth } from '../../synth';
   import Keyboard from '../primitives/Keyboard.svelte';
@@ -65,7 +66,7 @@
             <option value="compact">Compact</option><option value="normal">Normal</option><option value="expanded">Expanded</option><option value="hidden">Hidden</option>
           </select></label>
           <label>Range <select bind:value={octaves}><option value={0}>Adaptive</option>{#each [1, 2, 3, 4] as n (n)}<option value={n}>{n} octave{n === 1 ? '' : 's'}</option>{/each}</select></label>
-          <label>Velocity <input type="range" min="0.05" max="1" step="0.01" bind:value={velocity} /></label>
+          <label>Velocity <TouchRange min="0.05" max="1" step="0.01" bind:value={velocity} /></label>
           <label><input type="checkbox" bind:checked={dynamic} /> Position-based velocity</label>
           <label><input type="checkbox" bind:checked={showWheels} /> Pitch and mod wheels</label>
           {#if handheld}<label><input type="checkbox" bind:checked={sustain} /> Sustain</label>{/if}
@@ -106,6 +107,7 @@
     padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
   }
   .keyboard-options label { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .keyboard-options :global(.hb-touch-range) { flex: 1; }
   .handheld .keyboard-toolbar { position: relative; }
   .handheld details { position: static; }
   .handheld details summary { min-height: var(--target); align-content: center; padding-inline: 9px; }

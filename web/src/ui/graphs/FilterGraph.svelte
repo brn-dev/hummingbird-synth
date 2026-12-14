@@ -12,9 +12,13 @@
   import { tools } from '../../tools/client';
   import type { Synth } from '../../synth';
   import { fitCanvas, onFrame } from '../frame';
+  import { adaptiveControls } from '../adaptive/instrument.svelte';
+  import { ScrollGesture } from '../touch-gesture';
 
   let { n = 1, color = 'var(--filter)' }: { n?: number; color?: string } = $props();
   const synth = getContext<Synth>('synth');
+  const adaptive = adaptiveControls();
+  const gesture = new ScrollGesture();
   const P = (k: string) => PARAMS[PARAM_ID[`filter.${n}.${k}` as ParamKey]];
   const [pType, pCut, pRes, pOn, pVar] = [P('type'), P('cutoff'), P('res'), P('enable'), P('var')];
   let canvas = $state<HTMLCanvasElement>();
@@ -106,26 +110,41 @@
     });
   });
 
-  let drag: { x: number; y: number; c: number; r: number } | null = null;
+  let drag: { id: number; x: number; y: number; c: number; r: number } | null = null;
+  let touch = false;
+  function begin(e: PointerEvent) {
+    canvas!.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, c: synth.bank.get(pCut.id), r: synth.bank.get(pRes.id) };
+  }
+  function end(e: PointerEvent) {
+    gesture.finish(e);
+    if (drag?.id === e.pointerId) drag = null;
+  }
 </script>
 
 <canvas
   bind:this={canvas}
   class="fg"
+  class:touch-scroll={!!adaptive}
   style:--graph-color={color}
   aria-label={`Filter ${n} response; drag to set cutoff and resonance`}
   onpointerdown={(e) => {
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, y: e.clientY, c: synth.bank.get(pCut.id), r: synth.bank.get(pRes.id) };
+    touch = !!adaptive && e.pointerType === 'touch';
+    if (!drag && e.button === 0 && !(adaptive && gesture.defer(e))) begin(e);
   }}
   onpointermove={(e) => {
-    if (!drag) return;
+    const start = gesture.drag(e);
+    if (start) begin(start);
+    if (drag?.id !== e.pointerId) return;
     const el = e.currentTarget as HTMLElement;
     synth.bank.set(pCut.id, drag.c + (e.clientX - drag.x) / el.clientWidth);
     synth.bank.set(pRes.id, drag.r - (e.clientY - drag.y) / (el.clientHeight * 2));
   }}
-  onpointerup={() => (drag = null)}
+  onpointerup={end}
+  onpointercancel={end}
+  onlostpointercapture={end}
   ondblclick={() => {
+    if (touch) return;
     synth.bank.set(pCut.id, pCut.def);
     synth.bank.set(pRes.id, toNorm(pRes, toPlain(pRes, pRes.def)));
   }}
@@ -142,4 +161,5 @@
     cursor: move;
     touch-action: none;
   }
+  .fg.touch-scroll { touch-action: pan-y pinch-zoom; }
 </style>

@@ -5,6 +5,8 @@
   playhead for the newest voice. Drag a marker to move it.
 -->
 <script lang="ts">
+  import { adaptiveControls } from '../../adaptive/instrument.svelte';
+  import { ScrollGesture } from '../../touch-gesture';
   import { getContext, onMount } from 'svelte';
   import { PARAMS, PARAM_ID, type ParamKey } from '../../../gen/params';
   import { TEL } from '../../../gen/protocol';
@@ -148,6 +150,8 @@
   }
 
   // --- drag the nearest marker
+  const adaptive = adaptiveControls();
+  const gesture = new ScrollGesture();
   let dragging: string | null = null;
   function markers(): [string, number][] {
     if (mode === 'granular') return [['gr_position', plain('gr_position')]];
@@ -168,26 +172,40 @@
   }
   function onpointerdown(e: PointerEvent): void {
     if (e.button !== 0 || !synth.recordings.osc[osc]) return;
+    if (adaptive && gesture.defer(e)) return;
+    adjustMarker(e, true);
+  }
+  function adjustMarker(e: PointerEvent, capture: boolean): void {
     const x = at(e);
     const near = markers().sort((a, b) => Math.abs(a[1] - x) - Math.abs(b[1] - x))[0];
     if (!near) return;
     dragging = near[0];
-    canvas!.setPointerCapture(e.pointerId);
+    if (capture) canvas!.setPointerCapture(e.pointerId);
     set(dragging, x);
   }
   function onpointermove(e: PointerEvent): void {
+    const start = gesture.drag(e);
+    if (start) adjustMarker(start, true);
     if (dragging && canvas!.hasPointerCapture(e.pointerId)) set(dragging, at(e));
+  }
+  function end(e: PointerEvent) {
+    const tap = gesture.finish(e);
+    if (tap && synth.recordings.osc[osc]) adjustMarker(tap, false);
+    dragging = null;
   }
 </script>
 
 <div class="view">
   <canvas
     bind:this={canvas}
+    class:touch-scroll={!!adaptive}
     style:--wave={color}
     aria-label={name ? `${name}, ${seconds.toFixed(2)} s: drag to move the ${mode === 'granular' ? 'grain position' : 'start, end and loop points'}` : 'No recording yet'}
     {onpointerdown}
     {onpointermove}
-    onpointerup={() => (dragging = null)}
+    onpointerup={end}
+    onpointercancel={end}
+    onlostpointercapture={end}
   ></canvas>
   {#if !name}
     <div class="empty">Drop an audio file here, or choose Load audio…</div>
@@ -212,6 +230,7 @@
     cursor: ew-resize;
     touch-action: none;
   }
+  canvas.touch-scroll { touch-action: pan-y pinch-zoom; }
   .empty,
   .name {
     position: absolute;

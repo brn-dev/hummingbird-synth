@@ -6,6 +6,7 @@
   details, with save, export, import and delete.
 -->
 <script lang="ts">
+  import TouchRange from '../adaptive/TouchRange.svelte';
   import { getContext, onMount } from 'svelte';
   import type { Synth } from '../../synth';
   import { adaptiveControls } from '../adaptive/instrument.svelte';
@@ -314,7 +315,7 @@
         <option value="">with…</option>
         {#each all.filter((e) => e.id !== current) as e (e.id)}<option value={e.id}>{e.patch.meta.name}</option>{/each}
       </select>
-      <label title="How far continuous values also move toward the other preset">Blend <input type="range" min="0" max="1" step="0.05" bind:value={blend} aria-label="Hybrid blend" /></label>
+      <label title="How far continuous values also move toward the other preset">Blend <TouchRange min="0" max="1" step="0.05" bind:value={blend} aria-label="Hybrid blend" /></label>
       <button disabled={!partner || !current} onclick={() => hybrid()}>Hybridize</button>
       <button disabled={!parents} onclick={() => hybrid(true)} title="Another hybrid of the same two">Roll again</button>
     </div>
@@ -545,7 +546,7 @@
     font-size: 11px;
     color: var(--text-dim);
   }
-  .hybrid input[type='range'] {
+  .hybrid :global(input[type='range']) {
     padding: 0;
   }
   .row[aria-selected='true'] {
