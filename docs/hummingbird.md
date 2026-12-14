@@ -31,7 +31,7 @@ The [GitHub Pages build](https://brn-dev.github.io/hummingbird-synth/) publishes
 
 The local preview runs on localhost port 4173. Serve `dist/` over HTTPS for use from a phone, or build the nginx container with `docker compose up --build -d` after the npm build. The container serves the relay at `/sync`. If using a reverse proxy, forward WebSocket upgrades there.
 
-On Chrome for Android, install the production build from the browser menu. Give the first visit time to complete asset caching. Close all open tabs or app windows for the origin before launching offline or moving to a newly cached release. The service worker precaches a single version of the JavaScript, WASM, audio worklet, workers, fonts and other static assets. New releases wait for existing clients to close, so installing an update never reloads an active edit.
+On Chrome for Android, install the production build from the browser menu. Give the first visit time to complete asset caching. The service worker precaches a single release for offline use. Close all open Hummingbird tabs and app windows to activate a waiting offline release. GitHub Pages keeps recent releases' JavaScript, WASM and other bundled assets available for open tabs. If a section fails to load, its **Reload app** button saves the current synth session and requests the latest online build.
 
 ## Architecture
 

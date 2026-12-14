@@ -19,6 +19,7 @@
   import MidiButton from '../primitives/MidiButton.svelte';
   import ContextMenu from '../primitives/ContextMenu.svelte';
   import Knob from '../primitives/Knob.svelte';
+  import PanelLoadError from '../primitives/PanelLoadError.svelte';
   import { editorView } from '../../editor/editor.svelte';
   import { sampleEditor } from '../../sampler/sampler.svelte';
   import { ADAPTIVE, AdaptiveState } from './instrument.svelte';
@@ -374,13 +375,21 @@
   <main class="hb-stage" aria-label={current.name}>
     {#if browse.open}
       <div class="hb-overlay presets-view">
-        {#await import('../browser/Browser.svelte') then { default: Browser }}<Browser />{/await}
+        {#await import('../browser/Browser.svelte') then { default: Browser }}
+          <Browser />
+        {:catch}
+          <PanelLoadError />
+        {/await}
       </div>
     {:else if edit}
       <div class="hb-overlay"><WorkspaceEditor {current} {layout} onclose={() => edit = false} {onclassic} /></div>
     {:else if sampleEditor.osc !== null}
       {#snippet sampleView()}
-        {#await import('../../sampler/SampleEditor.svelte') then { default: SampleEditor }}<SampleEditor />{/await}
+        {#await import('../../sampler/SampleEditor.svelte') then { default: SampleEditor }}
+          <SampleEditor />
+        {:catch}
+          <PanelLoadError />
+        {/await}
       {/snippet}
       {#if handheld}
         <div class="hb-overlay hb-focus-frame" data-touch-region>

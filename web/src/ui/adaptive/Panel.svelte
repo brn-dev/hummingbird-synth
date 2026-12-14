@@ -13,6 +13,7 @@
   import { editorView } from '../../editor/editor.svelte';
   import XYPad from '../panels/osc/XYPad.svelte';
   import Select from '../primitives/Select.svelte';
+  import PanelLoadError from '../primitives/PanelLoadError.svelte';
   import Pins from './Pins.svelte';
   import Routings from './Routings.svelte';
   import { type Panel } from './workspaces';
@@ -59,12 +60,20 @@
 {:else if id === 'pins'}
   <Pins />
 {:else if id === 'effects' || id === 'mix' || id === 'flow' || id === 'clip' || id === 'drums' || id === 'arrangement' || id === 'arp' || id === 'global'}
-  {#await pages[id]() then { default: Page }}<Page />{/await}
+  {#await pages[id]() then { default: Page }}
+    <Page />
+  {:catch}
+    <PanelLoadError />
+  {/await}
 {:else if id === 'matrix'}
   <Routings {onmodule} {onsource} />
 {:else if id === 'wavetable'}
   {#if editorView.osc !== null}
-    {#await import('../../editor/EditorView.svelte') then { default: EditorView }}<EditorView />{/await}
+    {#await import('../../editor/EditorView.svelte') then { default: EditorView }}
+      <EditorView />
+    {:catch}
+      <PanelLoadError />
+    {/await}
   {:else}
     <div class="panel choose-table">
       <label>Oscillator <select aria-label="Wavetable oscillator" value={oscillator} onchange={(e) => editorView.open(synth.tables, Number(e.currentTarget.value))}>

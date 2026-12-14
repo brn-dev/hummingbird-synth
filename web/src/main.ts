@@ -9,6 +9,12 @@ import App from './App.svelte';
 import { Synth } from './synth';
 import { installTestApi } from './test-api';
 
+const url = new URL(window.location.href);
+if (url.searchParams.get('hummingbird-reload') === '1') {
+  url.searchParams.delete('hummingbird-reload');
+  history.replaceState(history.state, '', url);
+}
+
 const synth = new Synth();
 installTestApi(synth);
 mount(App, {
@@ -31,6 +37,5 @@ window.addEventListener('pointerdown', enableAudio, true);
 window.addEventListener('keydown', enableAudio, true);
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  // The current page may be the first visit. A subsequent launch will be controlled.
   void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch((error) => console.warn('Offline cache:', error));
 }

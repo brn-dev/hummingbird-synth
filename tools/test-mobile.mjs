@@ -106,6 +106,32 @@ try {
   console.log('PASS eight viewports, mobile editing space, and collapsed controls');
   if (process.env.HB_SHOTS_ONLY) process.exitCode = 0;
   else {
+    const recovering = await browser.newContext({
+      viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true, serviceWorkers: 'block',
+    });
+    const recoveryPage = await open(recovering);
+    const effectsChunk = '**/assets/FxPage-*.js';
+    await recoveryPage.route(effectsChunk, (route) => route.fulfill({ status: 404 }));
+    await recoveryPage.evaluate(async () => {
+      await window.__synth.synth.restoreSession();
+      window.__synth.setPlain('global.bpm', 137);
+    });
+    await chooseModule(recoveryPage, 'effects');
+    await button(recoveryPage, 'Reload app').waitFor();
+    await recoveryPage.unroute(effectsChunk);
+    await Promise.all([
+      recoveryPage.waitForRequest((request) => request.isNavigationRequest() &&
+        new URL(request.url()).searchParams.get('hummingbird-reload') === '1'),
+      button(recoveryPage, 'Reload app').click(),
+    ]);
+    await recoveryPage.waitForURL(url);
+    await recoveryPage.waitForFunction(() => window.__synth?.getPlain('global.bpm') === 137);
+    await chooseModule(recoveryPage, 'effects');
+    await recoveryPage.getByRole('combobox', { name: 'Rack preset', exact: true }).selectOption('Lo-Fi');
+    assert.deepEqual(await recoveryPage.evaluate(() => window.__synth.synth.fx.chains[0].map((effect) => effect.type)), [1, 8, 5]);
+    await recovering.close();
+    console.log('PASS missing Effects module shows a reload action, restores the session and opens the working rack');
+
     const foldable = await browser.newContext({ viewport: { width: 700, height: 800 }, hasTouch: true, isMobile: true });
     const foldPage = await open(foldable);
     await chooseModule(foldPage, 'lfo');
