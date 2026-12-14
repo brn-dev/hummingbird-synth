@@ -40,7 +40,7 @@ export const KITS: readonly DrumKit[] = [
   {
     id: 'synthwave', name: 'Synthwave', bpm: 108,
     sounds: ['tape-kick', 'gated-maple', 'retro-clap', 'retro-closed', 'retro-open', 'retro-tom'],
-    synthesizedSounds: ['synth-neon-kick', 'synth-neon-snare', 'synth-room-clap', 'synth-dry-hat', 'synth-open-hat', 'synth-shell-tom'],
+    synthesizedSounds: ['synth-retro-warm-kick', 'synth-retro-room-snare', 'synth-retro-gated-clap', 'synth-dry-hat', 'synth-open-hat', 'synth-retro-sweep-tom'],
     previousSounds: ['retro-kick', 'retro-snare', 'retro-clap', 'retro-closed', 'retro-open', 'retro-tom'],
     hits: [[0, 4, 8, 12, 16, 20, 24, 27, 28], [4, 12, 20, 28], [12, 28], [2, 6, 10, 14, 18, 22, 26, 30], [6, 14, 22], [15, 29, 31]],
   },
@@ -101,21 +101,31 @@ const laneSounds = [
 const synthesizedLaneSounds = [
   {
     'synth-impact-kick': 'Dubstep impact', 'synth-cut-kick': 'Dubstep hard attack',
-    'synth-break-kick': 'Short breakbeat', 'synth-neon-kick': 'Retro knock',
+    'synth-break-kick': 'Short breakbeat',
     'synth-bloom-kick': 'Rounded sub punch', 'synth-crate-kick': 'Damped boom bap',
     'synth-clipped-kick': 'Clipped dubstep sub', 'synth-neuro-kick': 'Neuro short punch',
-    'synth-club-kick': 'Clean club punch', 'synth-outrun-kick': 'Outrun thump', 'synth-808-f1-kick': '808 tail (F1)',
+    'synth-club-kick': 'Clean club punch', 'synth-808-f1-kick': '808 tail (F1)',
+    'synth-rubber-kick': 'Rubber punch', 'synth-jungle-kick': 'Jungle kick', 'synth-padded-kick': 'Padded boom bap',
   },
   {
     'synth-impact-snare': 'Dubstep stack', 'synth-cut-snare': 'Dubstep hard crack',
-    'synth-break-snare': 'Tight breakbeat', 'synth-neon-snare': 'Gated retro',
+    'synth-break-snare': 'Tight breakbeat',
     'synth-bloom-snare': 'Wide clap stack', 'synth-crate-snare': 'Dusty boom bap',
-    'synth-mainstage-snare': 'Festival impact', 'synth-neuro-snare': 'Neuro dry rim', 'synth-chrome-snare': 'Gated chrome',
+    'synth-mainstage-snare': 'Festival impact', 'synth-neuro-snare': 'Neuro dry rim', 'synth-jungle-snare': 'Jungle snare',
   },
-  { 'synth-wide-clap': 'Wide clap', 'synth-room-clap': 'Gated room clap', 'synth-double-clap': 'Tight double clap', 'synth-arena-clap': 'Arena clap' },
-  { 'synth-closed-hat': 'Metallic closed', 'synth-dry-hat': 'Dark closed', 'synth-fine-hat': 'Fine tick', 'synth-pedal-hat': 'Pedal chick' },
-  { 'synth-open-hat': 'Metallic open', 'synth-sizzle-hat': 'Long sizzle' },
-  { 'synth-shell-tom': 'Pitched shell', 'synth-floor-tom': 'Floor tom', 'synth-cowbell': 'Analog cowbell' },
+  {
+    'synth-wide-clap': 'Wide clap', 'synth-room-clap': 'Gated room clap', 'synth-double-clap': 'Tight double clap',
+    'synth-arena-clap': 'Arena clap', 'synth-retro-gated-clap': '80s gated clap', 'synth-crunch-clap': 'Dusty clap',
+  },
+  {
+    'synth-closed-hat': 'Metallic closed', 'synth-dry-hat': 'Dark closed', 'synth-fine-hat': 'Fine tick',
+    'synth-pedal-hat': 'Pedal chick', 'synth-satin-hat': 'Soft closed',
+  },
+  { 'synth-open-hat': 'Metallic open', 'synth-sizzle-hat': 'Long sizzle', 'synth-dusk-hat': 'Dark open' },
+  {
+    'synth-shell-tom': 'Pitched shell', 'synth-floor-tom': 'Floor tom', 'synth-cowbell': 'Analog cowbell',
+    'synth-retro-sweep-tom': '80s sweep tom', 'synth-grain-shaker': 'Grain shaker', 'synth-wood-rim': 'Wood rim',
+  },
 ];
 
 const edmSnareGroups = [
@@ -124,20 +134,38 @@ const edmSnareGroups = [
     sounds: Object.entries({
       'synth-brostep-snare': 'Brostep punch', 'synth-tearout-snare': 'Tearout steel',
       'synth-riddim-snare': 'Riddim pop', 'synth-aftershock-snare': 'Deep halftime',
-      'synth-glass-snare': 'Glass crack',
+      'synth-glass-snare': 'Glass crack', 'synth-crusher-snare': 'Crushed crack',
     }),
   },
   {
     label: 'Future bass synth snares',
     sounds: Object.entries({
       'synth-flare-snare': 'Wide clap punch', 'synth-snap-snare': 'Tight clap snap',
-      'synth-halo-snare': 'Airy clap stack', 'synth-flam-snare': 'Bright clap flam',
+      'synth-halo-snare': 'Airy clap stack', 'synth-flam-snare': 'Bright clap flam', 'synth-frost-snare': 'Frosted clap snare',
     }),
   },
 ];
 
+const genreSoundGroups = [
+  [{
+    label: 'Synthwave kicks',
+    sounds: Object.entries({
+      'synth-retro-warm-kick': 'Warm 80s punch', 'synth-retro-deep-kick': 'Deep 80s kick', 'synth-retro-gated-kick': 'Gated 80s kick',
+      'synth-neon-kick': 'Retro knock', 'synth-outrun-kick': 'Outrun thump',
+    }),
+  }],
+  [...edmSnareGroups, {
+    label: 'Synthwave snares',
+    sounds: Object.entries({
+      'synth-retro-room-snare': 'Noisy gated room', 'synth-retro-stadium-snare': 'Wide stadium gate',
+      'synth-retro-chamber-snare': 'Dark chamber', 'synth-retro-plate-snare': 'Short bright plate',
+      'synth-neon-snare': 'Gated retro', 'synth-chrome-snare': 'Gated chrome',
+    }),
+  }],
+];
+
 export const drumSoundGroups = laneSounds.map((samples, row) => [
-  ...(DRUM_ROWS[row].name === 'Snare' ? edmSnareGroups : []),
+  ...(genreSoundGroups[row] ?? []),
   { label: 'Synthesized', sounds: Object.entries(synthesizedLaneSounds[row]) },
   { label: 'Sample library', sounds: Object.entries(samples) },
 ]);

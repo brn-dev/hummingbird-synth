@@ -49,13 +49,13 @@ function render(length, signal) {
   return Float64Array.from({ length: frames(length) }, (_, i) => signal(i * 1000 / rate, i));
 }
 
-function kick(seed, { length, base, sweep, drop, tail, knock, knockMs, click, top, drive, harmonics, headLevel = 0.36, hardClip = 0 }) {
+function kick(seed, { length, base, sweep, drop, tail, knock, knockMs, click, top, drive, harmonics, headLevel = 0.36, hardClip = 0, ambience }) {
   const next = noise(seed);
   const body = osc(base);
   const head = osc(knock);
   const beater = filter('band', Math.min(3100, top * 0.53), 0.68);
   const clickColor = filter('low', top);
-  return [render(length, (t) => {
+  const mono = render(length, (t) => {
     const phase = body(base + sweep * (0.78 * decay(t, drop) + 0.22 * decay(t, drop * 3)));
     const skin = Math.sin(phase) + harmonics * decay(t, tail * 0.68)
       * (0.62 * Math.sin(2 * phase + 0.37) + 0.38 * Math.sin(3 * phase - 0.32));
@@ -65,7 +65,11 @@ function kick(seed, { length, base, sweep, drop, tail, knock, knockMs, click, to
     const signal = drive * (thump + headLevel * attack + click * tick);
     const clipped = Math.tanh(signal);
     return clipped + hardClip * (Math.max(-1, Math.min(1, signal)) - clipped);
-  })];
+  });
+  if (!ambience) return [mono];
+  const stereo = [mono, mono.slice()];
+  room(stereo, ambience);
+  return stereo;
 }
 
 function wires(seed, color, grit) {
@@ -81,25 +85,27 @@ function wires(seed, color, grit) {
 }
 
 // Four recirculating delays with shared feedback produce a dense room and a stereo return.
-function room(channels, { mix, gate, predelay = 12, damping = 5600 }) {
+function room(channels, { mix, gate, predelay = 12, damping = 5600, feedback = 0.77, release = 19, highpass = 0, compression = 0 }) {
   const lines = [13.3, 17.9, 23.1, 29.7].map((ms) => new Float64Array(frames(ms)));
   const damp = lines.map(() => filter('low', damping));
+  const send = highpass ? filter('high', highpass) : (x) => x;
+  const shape = compression ? (x) => Math.tanh(compression * x) / Math.sqrt(compression) : (x) => x;
   const dry = channels[0].map((value, i) => (value + channels[1][i]) * 0.5);
   const start = frames(predelay);
   for (let i = start; i < channels[0].length; i++) {
-    const input = dry[i - start];
+    const input = send(dry[i - start]);
     const a = damp[0](lines[0][i % lines[0].length]);
     const b = damp[1](lines[1][i % lines[1].length]);
     const c = damp[2](lines[2][i % lines[2].length]);
     const d = damp[3](lines[3][i % lines[3].length]);
     const shared = (a + b + c + d) * 0.5;
-    lines[0][i % lines[0].length] = input * 0.42 + 0.77 * (a - shared);
-    lines[1][i % lines[1].length] = input * 0.36 + 0.77 * (b - shared);
-    lines[2][i % lines[2].length] = input * 0.31 + 0.77 * (c - shared);
-    lines[3][i % lines[3].length] = input * 0.28 + 0.77 * (d - shared);
-    const wet = mix * clamp((gate - i * 1000 / rate) / 19);
-    channels[0][i] += wet * (a + 0.7 * c + 0.45 * d);
-    channels[1][i] += wet * (b + 0.7 * d + 0.45 * c);
+    lines[0][i % lines[0].length] = input * 0.42 + feedback * (a - shared);
+    lines[1][i % lines[1].length] = input * 0.36 + feedback * (b - shared);
+    lines[2][i % lines[2].length] = input * 0.31 + feedback * (c - shared);
+    lines[3][i % lines[3].length] = input * 0.28 + feedback * (d - shared);
+    const wet = mix * clamp((gate - i * 1000 / rate) / release);
+    channels[0][i] += wet * shape(a + 0.7 * c + 0.45 * d);
+    channels[1][i] += wet * shape(b + 0.7 * d + 0.45 * c);
   }
 }
 
@@ -182,8 +188,46 @@ function cowbell() {
   })];
 }
 
+function shaker(seed) {
+  const next = noise(seed);
+  const beads = filter('band', 5500, 0.67);
+  const details = filter('high', 6750);
+  return [render(214, (t) => {
+    const grain = next();
+    const bursts = 0.25 * pulse(t, 0, 12) + 0.55 * pulse(t, 11, 19)
+      + pulse(t, 24, 21) + 0.48 * pulse(t, 34, 24);
+    return (0.78 * beads(grain) + 0.22 * details(grain)) * bursts;
+  })];
+}
+
+function rimTap(seed) {
+  const rim = osc(991);
+  const wood = osc(1627);
+  const next = noise(seed);
+  const click = filter('band', 3300, 0.82);
+  return [render(150, (t) => {
+    const strike = (0.58 * Math.sin(rim()) + 0.29 * Math.sin(wood())) * decay(t, 9.2);
+    return Math.tanh(1.48 * (strike + 0.47 * click(next()) * decay(t, 4))) * clamp(t / 0.56);
+  })];
+}
+
+function snareWash(channels, seed, { color, level, width, predelay, swell, tail, gate, release }) {
+  const center = wires(seed, color, 0.3);
+  const sides = [wires(seed + 83, color * 0.92, 0.32), wires(seed + 211, color * 1.07, 0.34)];
+  const end = Math.min(channels[0].length, frames(gate));
+  for (let i = frames(predelay); i < end; i++) {
+    const t = i * 1000 / rate;
+    const elapsed = t - predelay;
+    const envelope = level * clamp(elapsed / swell) * decay(elapsed, tail) * clamp((gate - t) / release);
+    const mono = center();
+    for (let c = 0; c < channels.length; c++) {
+      channels[c][i] += envelope * Math.tanh(1.7 * (mono + width * sides[c]()));
+    }
+  }
+}
+
 // Independently shaped membrane, shell, stick crack, wires, and stereo clap.
-function layeredSnare(seed, { length, body, shell, crack, wires: wire, clap: handclap, room: ambience, drive }) {
+function layeredSnare(seed, { length, body, shell, crack, wires: wire, clap: handclap, room: ambience, wash, drive }) {
   const head = osc(body.hz);
   const upperHead = osc(body.hz * 1.78);
   const rim = osc(shell.hz);
@@ -218,6 +262,7 @@ function layeredSnare(seed, { length, body, shell, crack, wires: wire, clap: han
     }
   }
   if (ambience) room(channels, ambience);
+  if (wash) snareWash(channels, seed + 313, wash);
   return channels;
 }
 
@@ -288,6 +333,31 @@ const kicks = {
   'synth-808-f1-kick': {
     length: 1030, base: 43.65353, sweep: 108, drop: 9, tail: 268, knock: 116, knockMs: 13,
     click: 0.17, top: 5300, drive: 1.56, harmonics: 0.36, headLevel: 0.24,
+  },
+  'synth-retro-warm-kick': {
+    length: 339, base: 61, sweep: 96, drop: 13, tail: 77, knock: 145, knockMs: 27,
+    click: 0.31, top: 5100, drive: 1.93, harmonics: 0.36, headLevel: 0.57,
+  },
+  'synth-retro-deep-kick': {
+    length: 418, base: 52.5, sweep: 115, drop: 10, tail: 109, knock: 104, knockMs: 21,
+    click: 0.25, top: 3900, drive: 1.71, harmonics: 0.29, headLevel: 0.34,
+  },
+  'synth-retro-gated-kick': {
+    length: 407, base: 66.5, sweep: 117, drop: 12, tail: 79, knock: 144, knockMs: 24,
+    click: 0.42, top: 6350, drive: 1.97, harmonics: 0.48, headLevel: 0.48,
+    ambience: { mix: 0.86, gate: 285, predelay: 13, damping: 3840, highpass: 176, compression: 3.7 },
+  },
+  'synth-rubber-kick': {
+    length: 194, base: 57.5, sweep: 168, drop: 15, tail: 38, knock: 123, knockMs: 14,
+    click: 0.27, top: 7700, drive: 1.52, harmonics: 0.22, headLevel: 0.29,
+  },
+  'synth-jungle-kick': {
+    length: 165, base: 74, sweep: 127, drop: 6.7, tail: 33, knock: 183, knockMs: 25,
+    click: 0.6, top: 6450, drive: 1.72, harmonics: 0.38, headLevel: 0.82,
+  },
+  'synth-padded-kick': {
+    length: 261, base: 56, sweep: 75, drop: 13.5, tail: 55, knock: 139, knockMs: 28,
+    click: 0.16, top: 3200, drive: 1.61, harmonics: 0.24, headLevel: 0.58,
   },
 };
 
@@ -401,6 +471,67 @@ const layeredSnares = {
     wires: { hz: 1730, ms: 54, level: 0.96, air: 0.30, width: 0.66 },
     room: { mix: 1.14, gate: 397, damping: 3610 },
   },
+  'synth-retro-room-snare': {
+    length: 451, drive: 1.87,
+    body: { hz: 168, bend: 31, ms: 28, level: 0.52 },
+    shell: { hz: 482, ms: 26, level: 0.47 },
+    crack: { hz: 2950, ms: 17, level: 1.31 },
+    wires: { hz: 2030, ms: 55, level: 1.03, air: 0.56, width: 0.69 },
+    room: { mix: 0.90, gate: 345, predelay: 18, damping: 4560, feedback: 0.86, release: 14, highpass: 176, compression: 4.1 },
+    wash: { color: 2570, level: 0.62, width: 0.92, predelay: 27, swell: 29, tail: 306, gate: 345, release: 17 },
+  },
+  'synth-retro-stadium-snare': {
+    length: 626, drive: 1.95,
+    body: { hz: 151, bend: 38, ms: 35, level: 0.65 },
+    shell: { hz: 446, ms: 32, level: 0.56 },
+    crack: { hz: 2380, ms: 18, level: 1.23 },
+    wires: { hz: 1910, ms: 66, level: 1.14, air: 0.46, width: 0.82 },
+    room: { mix: 1.06, gate: 505, predelay: 25, damping: 4370, feedback: 0.91, release: 20, highpass: 147, compression: 5.3 },
+    wash: { color: 2200, level: 0.62, width: 1.18, predelay: 39, swell: 45, tail: 345, gate: 505, release: 21 },
+  },
+  'synth-retro-chamber-snare': {
+    length: 711, drive: 1.74,
+    body: { hz: 164, bend: 26, ms: 34, level: 0.55 },
+    shell: { hz: 396, ms: 27, level: 0.65 },
+    crack: { hz: 1780, ms: 14, level: 1.09 },
+    wires: { hz: 1400, ms: 65, level: 0.99, air: 0.25, width: 0.65 },
+    room: { mix: 0.91, gate: 618, predelay: 27, damping: 3280, feedback: 0.88, release: 155, highpass: 138, compression: 3.5 },
+    wash: { color: 1240, level: 0.37, width: 0.75, predelay: 30, swell: 41, tail: 282, gate: 618, release: 160 },
+  },
+  'synth-retro-plate-snare': {
+    length: 332, drive: 1.86,
+    body: { hz: 190, bend: 39, ms: 21, level: 0.58 },
+    shell: { hz: 527, ms: 21, level: 0.49 },
+    crack: { hz: 2870, ms: 12, level: 1.35 },
+    wires: { hz: 2240, ms: 38, level: 1.06, air: 0.53, width: 0.63 },
+    room: { mix: 0.78, gate: 245, predelay: 10, damping: 6250, feedback: 0.86, release: 31, highpass: 198, compression: 3.4 },
+    wash: { color: 2430, level: 0.55, width: 0.87, predelay: 19, swell: 26, tail: 171, gate: 245, release: 24 },
+  },
+  'synth-crusher-snare': {
+    length: 236, drive: 2.92,
+    body: { hz: 203, bend: 72, ms: 18, level: 0.62 },
+    shell: { hz: 737, ms: 14, level: 0.72 },
+    crack: { hz: 2980, ms: 12, level: 1.53 },
+    wires: { hz: 2050, ms: 33, level: 1.22, air: 0.52, width: 0.41 },
+    room: { mix: 0.27, gate: 143, predelay: 8, damping: 4310, highpass: 310 },
+  },
+  'synth-frost-snare': {
+    length: 391, drive: 1.67,
+    body: { hz: 244, bend: 39, ms: 18, level: 0.55 },
+    shell: { hz: 892, ms: 20, level: 0.38 },
+    crack: { hz: 3720, ms: 14, level: 1.15 },
+    wires: { hz: 2650, ms: 41, level: 0.89, air: 0.71, width: 0.79 },
+    clap: { hz: 2970, level: 0.87, width: 1.04, spacing: 1.13 },
+    room: { mix: 0.57, gate: 286, predelay: 16, damping: 6430, highpass: 312 },
+  },
+  'synth-jungle-snare': {
+    length: 217, drive: 1.82,
+    body: { hz: 185, bend: 38, ms: 19, level: 0.55 },
+    shell: { hz: 526, ms: 21, level: 0.71 },
+    crack: { hz: 2760, ms: 10, level: 1.53 },
+    wires: { hz: 1680, ms: 36, level: 0.98, air: 0.34, width: 0.22 },
+    room: { mix: 0.13, gate: 137, predelay: 9, damping: 4160, highpass: 230 },
+  },
 };
 
 Object.entries(kicks).forEach(([id, parameters], i) => writeWav(id, kick(60613 + i * 503, parameters), parameters.top * 1.22));
@@ -410,12 +541,23 @@ writeWav('synth-wide-clap', clap(35151, 237, 2380, 0.66), 12_500, -2.7);
 writeWav('synth-room-clap', clap(90327, 316, 1830, 0.51, { mix: 0.63, gate: 243, damping: 4800 }), 9600, -2.7);
 writeWav('synth-double-clap', clap(77365, 195, 2780, 0.67, undefined, 0.51), 12_300, -2.7);
 writeWav('synth-arena-clap', clap(62331, 445, 2170, 1.12, { mix: 0.86, gate: 367, predelay: 19 }, 1.29), 11_400, -2.7);
+writeWav('synth-retro-gated-clap', clap(63079, 493, 1840, 0.86,
+  { mix: 0.98, gate: 405, predelay: 17, damping: 3970, feedback: 0.89, release: 22, highpass: 258, compression: 4.3 }, 0.92), 9600, -2.7);
+writeWav('synth-crunch-clap', clap(60483, 205, 1640, 0.32, undefined, 0.63), 6600, -2.8);
 writeWav('synth-closed-hat', hat(71201, 131, 25, 14_500, 0.43), 17_000, -3.4);
 writeWav('synth-open-hat', hat(71203, 404, 96, 14_500, 0.57), 17_000, -3.4);
 writeWav('synth-dry-hat', hat(71207, 124, 22, 8130, 0.27), 9500, -3.4);
 writeWav('synth-fine-hat', hat(38501, 96, 13, 15_800, 0.25, 7500), 17_200, -3.6);
 writeWav('synth-pedal-hat', hat(20153, 117, 18, 9580, 0.65, 4120), 11_000, -3.4);
 writeWav('synth-sizzle-hat', hat(73171, 525, 140, 16_200, 0.32, 6950), 17_200, -4.1);
+writeWav('synth-satin-hat', hat(19393, 136, 24, 10_400, 0.12, 4980), 11_700, -3.5);
+writeWav('synth-dusk-hat', hat(73801, 448, 106, 9700, 0.82, 4260), 11_100, -3.8);
 writeWav('synth-shell-tom', tom(238), 9100, -2.6);
 writeWav('synth-floor-tom', tom(350, 87.5, 245, 69), 8450, -2.6);
 writeWav('synth-cowbell', cowbell(), 8600, -2.6);
+const [retroTom] = tom(481, 137, 368, 73);
+const retroTomStereo = [retroTom, retroTom.slice()];
+room(retroTomStereo, { mix: 0.66, gate: 342, damping: 3990, feedback: 0.85, highpass: 203, compression: 3.1 });
+writeWav('synth-retro-sweep-tom', retroTomStereo, 9000, -2.6);
+writeWav('synth-grain-shaker', shaker(57487), 12_800, -3.6);
+writeWav('synth-wood-rim', rimTap(71051), 9100, -2.9);

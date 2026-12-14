@@ -505,6 +505,15 @@ try {
           return drums.sounds.every((sound) => sound.startsWith('synth-')) && await drums.prepare();
         }), id);
         const snare = drummer.getByLabel('Snare sound', { exact: true });
+        if (id === 'synthwave') {
+          const kick = drummer.getByLabel('Kick sound', { exact: true });
+          assert.equal(await kick.inputValue(), 'synth-retro-warm-kick');
+          assert.equal(await snare.inputValue(), 'synth-retro-room-snare');
+          await kick.selectOption('synth-retro-gated-kick');
+          await snare.selectOption('synth-retro-stadium-snare');
+          assert.equal(await p.evaluate(() => window.__synth.synth.drums.prepare()), true);
+          await button(p, 'Use synthesized sounds').tap();
+        }
         if (id === 'dubstep') {
           assert.equal(await snare.inputValue(), 'synth-brostep-snare');
           await drummer.getByLabel('Kick sound', { exact: true }).selectOption('synth-cut-kick');

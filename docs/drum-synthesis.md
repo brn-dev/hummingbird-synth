@@ -47,8 +47,27 @@ The Snare picker has dedicated Dubstep and Future Bass groups. Each expanded sna
 
 The expansion also adds five kicks, two claps, three hats, and two percussion hits. The 808 tail settles at F1 so its sustained portion can be used as a bass note.
 
+## Synthwave room tails
+
+The synthwave expansion uses a separate dry hit, a compressed stereo room, and a delayed band-limited noise layer. Each has its own envelope. A fast wet fade gives the gated hits a clear cutoff. The chamber variant gives the room and noise a longer fade. The Warm 80s Punch kick leaves this space to the snare, Deep 80s Kick has a longer low body, and Gated 80s Kick sends its upper frequencies into a short room. These choices follow the pitched-down body and gated-style processing in [Attack Magazine’s synthwave breakdown](https://www.attackmagazine.com/technique/beat-dissected/synthwave-drums/) and the separate room, chamber, and nonlinear sends in [Sweetwater’s synthwave walkthrough](https://www.sweetwater.com/insync/atmospheric-virtual-instruments-catching-the-synthwave/).
+
+Measurements on the openly downloadable [Audizer Gated ’84 pack](https://audizer.com/free-drum-kits/gated-84/) gave low-band kick peaks of 51–55 Hz and gated snare body peaks of 180–201 Hz. Around 84–86% of the two gated snares’ energy was above 1.2 kHz. Their later noise was much more prominent than the dry hit. Every sound shipped here uses the app’s own waveform renderer.
+
+| Snare | Tail level at 180–260 ms | Time to 95% of the energy | Room and noise envelope |
+| --- | --- | --- | --- |
+| Audizer Snare Dry reference | −19 dB | 130 ms | Decaying dry wires |
+| Audizer Snare Gated reference | −5 dB | 283 ms | Gated room |
+| Audizer Snare Gated Big reference | −3 dB | 421 ms | Wider, longer gated room |
+| Hummingbird Gated Retro | −24 dB | 96 ms | Original synthwave option |
+| Hummingbird Noisy Gated Room | −8 dB | 242 ms | Gate closes at 345 ms |
+| Hummingbird Wide Stadium Gate | −5 dB | 363 ms | Gate closes at 505 ms |
+| Hummingbird Dark Chamber | −8 dB | 284 ms | Dark decay fading through 618 ms |
+| Hummingbird Short Bright Plate | −11 dB | 188 ms | Shorter bright tail with a 245 ms cutoff |
+
+Tail levels are stereo RMS relative to the first 60 ms from the same hit’s onset. The decay time and spectral peaks use the measurement method above. In the app, the synthesized Synthwave kit pairs Warm 80s Punch with Noisy Gated Room, 80s Gated Clap, and 80s Sweep Tom. The same expansion also includes jungle, future-bass, dubstep, and boom-bap alternatives, plus a shaker and a wood rim.
+
 ## Renderer
 
 The kick body is a swept sine with damped partials, a separate head mode, and a short filtered-noise beater. Snares combine several decaying resonances with filtered noise, and the claps use staggered noise bursts. The hats combine inharmonic oscillators with filtered noise. The tom uses phase modulation and a short shell resonance.
 
-Run `node tools/render-drums.mjs` to recreate the 42 bundled synthesized one-shots. The renderer uses only oscillator parameters and random seeds. It renders at 88.2 kHz, filters and downsamples to 44.1 kHz, and writes 16-bit PCM files with short fades and peak headroom. Every waveform in the synthesized set comes from this renderer. The phone plays the resulting WAVs through the existing drum sampler.
+Run `node tools/render-drums.mjs` to recreate the 62 bundled synthesized one-shots. The renderer uses only oscillator parameters and random seeds. It renders at 88.2 kHz, filters and downsamples to 44.1 kHz, and writes 16-bit PCM files with short fades and peak headroom. Every waveform in the synthesized set comes from this renderer. The phone plays the resulting WAVs through the existing drum sampler.
