@@ -1,0 +1,324 @@
+<script lang="ts">
+  import { getContext, onMount, setContext, tick } from 'svelte';
+  import type { ParamKey } from '../../gen/params';
+  import { PARAMS, PARAM_ID } from '../../gen/params';
+  import { SOURCES } from '../../gen/protocol';
+  import type { SynthStatus } from '../../synth';
+  import { installQwerty } from '../../input/qwerty';
+  import { installSpace } from '../../input/space';
+  import { SOURCE, type SourceName } from '../../state/matrix';
+  import { onFrame } from '../frame';
+  import { strip } from '../strip.svelte';
+  import { SOURCE_GROUPS, sourceColor } from '../mod/sources';
+  import SourceHandle from '../mod/SourceHandle.svelte';
+  import PresetBar from '../browser/PresetBar.svelte';
+  import { browse } from '../browser/browse.svelte';
+  import Transport from '../primitives/Transport.svelte';
+  import Meter from '../primitives/Meter.svelte';
+  import MidiButton from '../primitives/MidiButton.svelte';
+  import ContextMenu from '../primitives/ContextMenu.svelte';
+  import Knob from '../primitives/Knob.svelte';
+  import { editorView } from '../../editor/editor.svelte';
+  import { sampleEditor } from '../../sampler/sampler.svelte';
+  import { ADAPTIVE, AdaptiveState } from './instrument.svelte';
+  import { moduleFor, PANELS, type Layout, type Panel as PanelId } from './workspaces';
+  import Panel from './Panel.svelte';
+  import WorkspaceEditor from './WorkspaceEditor.svelte';
+  import PerformanceKeys from './PerformanceKeys.svelte';
+  import Routings from './Routings.svelte';
+  import Audition from './Audition.svelte';
+  import './adaptive.css';
+
+  const { onclassic }: { onclassic: () => void } = $props();
+  const ui = getContext<AdaptiveState>(AdaptiveState);
+  setContext(ADAPTIVE, ui);
+  const synth = ui.synth;
+  const shortcuts: { id: PanelId; title: string; color?: string }[] = [
+    { id: 'a', title: 'Osc A', color: 'var(--osc-a)' }, { id: 'b', title: 'Osc B', color: 'var(--osc-b)' },
+    { id: 'c', title: 'Osc C', color: 'var(--osc-c)' }, { id: 'filter1', title: 'Filter 1', color: 'var(--filter)' },
+    { id: 'filter2', title: 'Filter 2', color: 'var(--filter)' }, { id: 'sub', title: 'Sub', color: 'var(--sub)' },
+    { id: 'noise', title: 'Noise', color: 'var(--noise)' }, { id: 'voice', title: 'Voicing' },
+    { id: 'pins', title: 'Quick Edit', color: 'var(--accent)' },
+  ];
+  const colors: Partial<Record<PanelId, string>> = {
+    a: 'var(--osc-a)', b: 'var(--osc-b)', c: 'var(--osc-c)', filter1: 'var(--filter)', filter2: 'var(--filter)',
+    env: 'var(--env)', lfo: 'var(--lfo)', macro: 'var(--macro)', pins: 'var(--accent)', effects: 'var(--fx)',
+  };
+  let width = $state(window.innerWidth);
+  let height = $state(window.innerHeight);
+  let audio = $state<SynthStatus>(synth.status);
+  let voices = $state(0);
+  let cpu = $state(0);
+  let edit = $state(false);
+  let target = $state(0);
+  let focusPanel = $state<PanelId | null>(null);
+  let focusMod = $state(false);
+  let selectedOsc = $state(0);
+  let matrixCount = $state(synth.matrix.used);
+  let rows = $state<number | null>(null);
+  const layout = $derived<Layout>(width < 620 ? 'compact' : width >= 1060 && width / height >= 1.28 ? 'desktop' : 'expanded');
+  const current = $derived(ui.workspace);
+  const arrangement = $derived(current.layouts[layout]);
+  const editorAdjacent = $derived(editorView.osc !== null && layout !== 'compact' && focusPanel !== 'wavetable' && !arrangement.panels.includes('wavetable'));
+  const visible = $derived(focusPanel ? [focusPanel] : editorAdjacent ? [oscPanel(editorView.osc ?? selectedOsc), 'wavetable'] as PanelId[] :
+    editorView.osc !== null && layout === 'compact' ? ['wavetable'] as PanelId[] : arrangement.panels);
+  const stacked = $derived(arrangement.axis === 'rows' || (arrangement.axis === 'auto' && width < 720 && height > width * 1.22));
+  const activePanel = $derived(arrangement.panels[target] ?? arrangement.panels[0]);
+  const selectedSource = $derived(SOURCES[ui.source]);
+  const modulationPanel = $derived<PanelId | null>(selectedSource?.startsWith('Env') ? 'env' :
+    selectedSource?.startsWith('LFO') ? 'lfo' : selectedSource?.startsWith('Macro') ? 'macro' : null);
+  const proportions = $derived.by(() => {
+    const count = visible.length;
+    if (count === 1) return 'minmax(0, 1fr)';
+    const base = 100 / count;
+    const share = base + (arrangement.split - 50) * (count === 2 ? 1 : 0.45);
+    return `minmax(230px, ${share}fr) repeat(${count - 1}, minmax(230px, ${(100 - share) / (count - 1)}fr))`;
+  });
+  const rowProportions = $derived(visible.length === 2
+    ? `minmax(285px, ${arrangement.split}fr) minmax(285px, ${100 - arrangement.split}fr)`
+    : `repeat(${visible.length}, minmax(285px, 1fr))`);
+
+  $effect(() => { ui.wave = current.wave; });
+  $effect(() => { if (target >= visible.length || (arrangement.locked && target > 0)) target = 0; });
+  onMount(() => {
+    const resize = () => { width = window.innerWidth; height = window.innerHeight; };
+    const unlock = () => synth.resume();
+    const offs = [
+      synth.onStatus((status) => audio = status),
+      synth.matrix.subscribe(() => matrixCount = synth.matrix.used),
+      installSpace(() => synth.toggleTransport()),
+      installQwerty({ noteOn: (n, v) => synth.noteOn(n, v), noteOff: (n) => synth.noteOff(n) }),
+    ];
+    let last = 0;
+    offs.push(onFrame((now) => {
+      if (now - last < 240) return;
+      last = now;
+      const tel = synth.telemetry();
+      voices = tel.voicesActive;
+      cpu = tel.cpuPct;
+      rows = synth.matrix.slots.filter((slot) => slot?.source === ui.source).length;
+    }));
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.shiftKey) return;
+      if (ui.assigning) ui.assigning = false;
+      else if (ui.inspector) ui.inspector = null;
+      else if (focusMod) focusMod = false;
+      else if (focusPanel) focusPanel = null;
+    };
+    window.addEventListener('resize', resize);
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    window.addEventListener('keydown', escape);
+    return () => {
+      offs.forEach((f) => f());
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      window.removeEventListener('keydown', escape);
+    };
+  });
+
+  function oscPanel(n: number): PanelId { return (['a', 'b', 'c'] as const)[n] ?? 'a'; }
+  function selectWorkspace(id: string) {
+    ui.data.current = id;
+    target = 0;
+    focusPanel = null;
+    focusMod = false;
+    ui.inspector = null;
+    browse.open = false;
+    editorView.close();
+    sampleEditor.close();
+  }
+  function selectModule(id: PanelId, index = target) {
+    if (arrangement.locked && index > 0) return;
+    focusPanel = null;
+    focusMod = false;
+    ui.inspector = null;
+    browse.open = false;
+    if (id !== 'wavetable') editorView.close();
+    sampleEditor.close();
+    const existing = arrangement.panels.indexOf(id);
+    if (existing >= 0 && existing !== index) {
+      if (arrangement.locked && existing > 0) return;
+      [arrangement.panels[index], arrangement.panels[existing]] = [arrangement.panels[existing], arrangement.panels[index]];
+    } else arrangement.panels[index] = id;
+    const osc = ['a', 'b', 'c'].indexOf(id);
+    if (osc >= 0) selectedOsc = osc;
+  }
+  function selectSource(source: number, reveal = false) {
+    ui.source = source;
+    const name = SOURCES[source] as string;
+    if (name.startsWith('LFO')) strip.lfo = Number(name.split(' ')[1]);
+    if (name.startsWith('Env')) strip.env = Number(name.split(' ')[1]);
+    if (reveal) {
+      ui.inspector = null;
+      current.dock = 'expanded';
+    }
+  }
+  async function goToParam(key: ParamKey) {
+    const panel = moduleFor(key);
+    if (panel === 'lfo') strip.lfo = Number(key.split('.')[1]);
+    if (panel === 'env') strip.env = Number(key.split('.')[1]);
+    const where = arrangement.panels.indexOf(panel);
+    if (where < 0) selectModule(panel, 0);
+    ui.inspector = null;
+    await tick();
+    const node = document.querySelector<HTMLElement>(`.hb-stage [data-param="${key}"]`);
+    node?.focus({ preventScroll: true });
+    node?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function audioButton() {
+    if (audio === 'error') void synth.start().catch(() => {});
+    else synth.resume();
+  }
+</script>
+
+<div class="hb" data-layout={layout}>
+  <header class="hb-header">
+    <div class="hb-brand">
+      <img src={`${import.meta.env.BASE_URL}hummingbird.svg`} alt="" width="34" height="34" />
+      <h1>Hummingbird <span>Synth</span></h1>
+    </div>
+    <div class="hb-presets"><PresetBar /></div>
+    <div class="hb-transport"><Transport /></div>
+    <div class="hb-output">
+      <button class="audio-status" data-status={audio} onclick={audioButton} title={audio === 'error' ? synth.error : `Audio ${audio}`}>
+        <i></i><span>{audio === 'running' ? 'Audio on' : audio === 'starting' ? 'Starting' : audio === 'error' ? 'Retry audio' : 'Enable audio'}</span>
+      </button>
+      <div class="hb-meter"><Meter {synth} /><span title="Active voices and engine CPU load">{voices} VOX <b>{cpu.toFixed(1)}% CPU</b></span></div>
+      <div class="hb-master"><Knob param="master.volume" label="Output" size={27} inline pinAction={false} /></div>
+    </div>
+  </header>
+
+  <div class="hb-navigation">
+    <nav class="hb-workspaces hb-strip" aria-label="Workspaces">
+      {#each ui.data.workspaces as ws (ws.id)}
+        <button aria-current={current.id === ws.id ? 'page' : undefined} onclick={() => selectWorkspace(ws.id)}>{ws.name}</button>
+      {/each}
+    </nav>
+    <button class="hb-layout" aria-label="Layout" aria-expanded={edit} onclick={() => { edit = !edit; browse.open = false; }}>
+      <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor"/><path d="M7 3v12m0-7h9" fill="none" stroke="currentColor"/></svg>
+      <span>{edit ? 'Done' : 'Layout'}</span>
+    </button>
+  </div>
+
+  <div class="hb-tools">
+    <nav class="hb-modules hb-strip" aria-label="Modules">
+      {#each shortcuts as item (item.id)}
+        <button aria-pressed={activePanel === item.id} style:--module-color={item.color ?? 'var(--accent)'} onclick={() => selectModule(item.id)}>
+          <i></i>{item.title}
+        </button>
+      {/each}
+    </nav>
+    <select aria-label="More modules" class="hb-more" value="" onchange={(e) => {
+      if (e.currentTarget.value) selectModule(e.currentTarget.value as PanelId);
+      e.currentTarget.value = '';
+    }}>
+      <option value="">More</option>
+      {#each Object.entries(PANELS) as [id, title] (id)}<option value={id}>{title}</option>{/each}
+    </select>
+    <div class="hb-audition"><Audition {synth} /></div>
+  </div>
+
+  <main class="hb-stage" aria-label={current.name}>
+    {#if browse.open}
+      <div class="hb-overlay presets-view">
+        {#await import('../browser/Browser.svelte') then { default: Browser }}<Browser />{/await}
+      </div>
+    {:else if edit}
+      <div class="hb-overlay"><WorkspaceEditor {current} {layout} onclose={() => edit = false} {onclassic} /></div>
+    {:else if sampleEditor.osc !== null}
+      <div class="hb-overlay sample-view">
+        {#await import('../../sampler/SampleEditor.svelte') then { default: SampleEditor }}<SampleEditor />{/await}
+      </div>
+    {:else if focusMod && modulationPanel}
+      <div class="hb-overlay">
+        <div class="hb-row hb-full-bar"><span>{selectedSource}</span><button onclick={() => focusMod = false}>Close editor</button></div>
+        <Panel id={modulationPanel} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
+      </div>
+    {:else}
+      <div class="hb-grid" class:stacked={stacked && visible.length > 1} style:--proportions={proportions}
+        style:--row-proportions={rowProportions} style:--stack-height={`${visible.length * 285 + (visible.length - 1) * 7}px`}>
+        {#each visible as id, i (id)}
+          <section class="hb-cell" style:--module-color={colors[id] ?? 'var(--accent)'} aria-label={`${PANELS[id]} panel`}>
+            <header class="hb-panelbar">
+              <button class="hb-paneltitle" aria-pressed={target === i} disabled={i > 0 && arrangement.locked}
+                title="Use this panel for module shortcuts" onclick={() => target = i}><i></i>{PANELS[id]}</button>
+              <div class="hb-panelactions">
+                {#if !focusPanel && !editorAdjacent && layout !== 'compact'}
+                  <select title="Replace panel" aria-label={`Panel ${i + 1} module`} value="" disabled={i > 0 && arrangement.locked} onchange={(e) => {
+                    if (e.currentTarget.value) selectModule(e.currentTarget.value as PanelId, i);
+                    e.currentTarget.value = '';
+                  }}>
+                    <option value="">Change</option>
+                    {#each Object.entries(PANELS) as [key, name] (key)}<option value={key}>{name}</option>{/each}
+                  </select>
+                  {#if i === 1}<button aria-label="Lock secondary panel" aria-pressed={arrangement.locked} onclick={() => arrangement.locked = !arrangement.locked}>{arrangement.locked ? 'Locked' : 'Lock'}</button>{/if}
+                {/if}
+                <button class="hb-focus" title={focusPanel ? 'Restore panels' : 'Expand panel'} aria-label={focusPanel ? 'Restore panels' : `Expand ${PANELS[id]}`} onclick={() => focusPanel = focusPanel ? null : id}>
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d={focusPanel ? 'M2 6h4V2m8 4h-4V2m4 8h-4v4m-8-4h4v4' : 'M6 2H2v4m8-4h4v4m0 4v4h-4m-8-4v4h4'} fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+            </header>
+            <div class="hb-panelbody" data-panel={id}>
+              <Panel {id} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
+            </div>
+          </section>
+        {/each}
+      </div>
+    {/if}
+  </main>
+
+  <section class="hb-dock" aria-label="Modulation dock" style:--mod-source={sourceColor(ui.source)}>
+    {#if ui.inspector}
+      <div class="hb-inspector">
+        <div class="hb-row hb-full-bar"><strong>{ui.inspector.key ? PARAMS[PARAM_ID[ui.inspector.key]].name : selectedSource}</strong><button onclick={() => ui.inspector = null}>Close</button></div>
+        <Routings compact keyFilter={ui.inspector.key} sourceFilter={ui.inspector.source} onmodule={goToParam} onsource={(s) => selectSource(s, true)} />
+      </div>
+    {:else if current.dock === 'expanded' && !focusMod}
+      <div class="hb-dock-editor" style:max-height={`${current.dockHeight}dvh`}>
+        <div class="hb-row hb-full-bar">
+          <SourceHandle source={ui.source} label={selectedSource} />
+          {#if modulationPanel}<button onclick={() => focusMod = true}>Expand editor</button>{/if}
+        </div>
+        {#if modulationPanel}
+          <Panel id={modulationPanel} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
+        {:else}
+          <Routings compact sourceFilter={ui.source} onmodule={goToParam} onsource={(s) => selectSource(s, true)} />
+        {/if}
+      </div>
+    {/if}
+    <div class="hb-dockbar">
+      <button aria-expanded={current.dock === 'expanded'} onclick={() => { current.dock = current.dock === 'expanded' ? 'collapsed' : 'expanded'; focusMod = false; ui.inspector = null; }}>
+        <span aria-hidden="true">⌁</span> <b>Modulation</b>
+      </button>
+      {#if current.dock !== 'hidden' || ui.assigning}
+        <div class="hb-source-shortcuts hb-strip" aria-label="Common modulation sources">
+          {#each ['Env 1', 'Env 2', 'LFO 1', 'LFO 2', 'Macro 1'] as name (name)}
+            {@const source = SOURCE[name as SourceName]}
+            <button aria-pressed={ui.source === source} style:--source-color={sourceColor(source)} onclick={() => selectSource(source)}>{name}</button>
+          {/each}
+        </div>
+        <select aria-label="Modulation source" value={ui.source} onchange={(e) => selectSource(Number(e.currentTarget.value))}>
+          {#each SOURCE_GROUPS as group (group.name)}
+            <optgroup label={group.name}>{#each group.sources as name (name)}<option value={SOURCE[name as SourceName]}>{name}</option>{/each}</optgroup>
+          {/each}
+        </select>
+        <button title="Inspect routes from this source" aria-label={`Inspect routes from ${selectedSource}`} onclick={() => ui.inspector = ui.inspector?.source === ui.source ? null : { source: ui.source }}>
+          {rows ?? 0} <span class="hb-route-word">routes</span>
+        </button>
+        <button class="hb-assign" aria-pressed={ui.assigning} onclick={() => { ui.assigning = !ui.assigning; if (!ui.assigning) ui.inspector = null; }}>
+          {ui.assigning ? 'Cancel' : 'Assign'}
+        </button>
+      {/if}
+      <div class="hb-mod-status" aria-live="polite">
+        {#if ui.status}{ui.status}{:else if ui.assigning}Tap a destination for {selectedSource}{:else if matrixCount}{matrixCount} total routes{/if}
+      </div>
+    </div>
+  </section>
+  <footer class="hb-footer">
+    <PerformanceKeys {synth} size={current.keyboard} compact={layout === 'compact'} onsize={(value) => current.keyboard = value} />
+    <div class="hb-midi"><MidiButton {synth} /></div>
+  </footer>
+</div>
+<ContextMenu />

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Connect, type Plugin } from 'vite';
 import { svelte, vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { createRelay } from './server/relay.ts';
+import { pwa } from './tools/pwa.ts';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
@@ -82,7 +83,7 @@ function linkService(): Plugin {
 export default defineConfig({
   root: 'web',
   publicDir: 'public',
-  plugins: [engineWasm(), linkService(), svelte({ configFile: false, preprocess: vitePreprocess() })],
+  plugins: [engineWasm(), linkService(), svelte({ configFile: false, preprocess: vitePreprocess() }), pwa(ROOT)],
   worker: { format: 'es' },
   build: {
     outDir: '../dist',

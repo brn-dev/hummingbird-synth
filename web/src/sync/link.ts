@@ -89,10 +89,12 @@ const CODE_KEY = 'birdsynth.link-code';
 export const MAX_NUDGE_MS = 300;
 
 export class Link {
+  /** Static Pages builds can link nearby tabs without a WebSocket relay. */
+  readonly networkAvailable = import.meta.env?.MODE !== 'pages';
   /** Linking is on (a setting of this browser); it's `linked` once the engine is up and the group joined. */
   on = read('birdsynth.link') === '1';
   /** Over the network too (a setting of this browser). */
-  net = read(NET_KEY) === '1';
+  net = this.networkAvailable && read(NET_KEY) === '1';
   /** A group code: links with instances giving the same one, on any network ('' : this network's). */
   code = normalCode(read(CODE_KEY) ?? '');
   name: string;
@@ -187,6 +189,7 @@ export class Link {
   }
 
   setNet(on: boolean): void {
+    if (!this.networkAvailable) return;
     this.net = on;
     write(NET_KEY, on ? '1' : null);
     if (this.group) {
@@ -229,7 +232,10 @@ export class Link {
     const host = this.synth.host;
     if (this.group || !this.on || !host) return;
     const channel = new LinkChannel(sessionNow);
-    if (typeof BroadcastChannel !== 'undefined') channel.tabs = tabPort(TAB_CHANNEL, (x) => channel.deliver(x, 'tab'));
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channelName = this.networkAvailable ? TAB_CHANNEL : `${TAB_CHANNEL}:${import.meta.env.BASE_URL}`;
+      channel.tabs = tabPort(channelName, (x) => channel.deliver(x, 'tab'));
+    }
     this.channel = channel;
     if (this.net) this.startNet();
     this.group = new SyncGroup(channel, {

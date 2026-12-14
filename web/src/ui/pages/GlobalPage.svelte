@@ -18,6 +18,7 @@
   import { onFrame } from '../frame';
 
   const synth = getContext<Synth>('synth');
+  const networkAvailable = synth.link.networkAvailable;
   const bank = getContext<ParamBank>('bank');
   let os = $state(1);
   let tuningName = $state('');
@@ -44,7 +45,9 @@
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const linkText = $derived(
     !link.on
-      ? 'Plays in step with other birdsynths: your other tabs and, with Network on, other computers. One transport, tempo and bar position for all of them, and any of them can start or stop the rest.'
+      ? networkAvailable
+        ? 'Plays in step with your other tabs and, with Network on, other computers. Linked instances share transport, tempo and bar position.'
+        : 'Link shares transport, tempo and bar position across tabs in this browser.'
       : !link.linked
         ? 'Linking once audio starts…'
         : link.waiting
@@ -52,7 +55,9 @@
           : !link.net
             ? others
               ? `Linked with ${plural(others, 'other tab', 'other tabs')}.`
-              : 'Linked. Open birdsynth in another tab (with Link on there too) to play in step, or switch Network on to find other computers.'
+              : networkAvailable
+                ? 'Open another tab with Link on, or switch Network on to find other computers.'
+                : 'Open Hummingbird Synth in another tab and turn on Link to play in step.'
             : link.netState === 'offline'
               ? `Can’t reach the link service; trying again.${others ? ` Still linked with ${plural(others, 'other', 'others')} (this browser’s tabs, and any computer already connected directly).` : ''}`
               : link.netState === 'connecting'
@@ -287,7 +292,7 @@
       <button class="clock" aria-pressed={link.on} onclick={() => synth.link.setOn(!link.on)}>Link</button>
       <input class="lname" value={link.name} aria-label="This tab's name in the link" onchange={(e) => synth.link.setName(e.currentTarget.value)} />
     </div>
-    {#if link.on}
+    {#if link.on && networkAvailable}
       <div class="row">
         <button
           class="clock"

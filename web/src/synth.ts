@@ -30,7 +30,7 @@ import { WebMidi } from './input/webmidi';
 import { MidiClock } from './input/clock';
 import { MpeChannels, MPE_X, MPE_Y, MPE_Y_CC, MPE_Z } from './input/mpe';
 import { CpuGuard } from './audio/guard';
-import { phraseFor } from './state/preview';
+import { phraseFor, phraseFromClip } from './state/preview';
 import { hybridize, type HybridOptions } from './state/hybrid';
 import { Link } from './sync/link';
 
@@ -137,6 +137,7 @@ export class Synth implements MidiSink {
   /** Taps something on screen is showing, with a count of users each. A block carries at most BLOCK_MAX_TAPS. */
   private readonly tapUse = new Map<TapName, number>();
   private readonly patchSubs = new Set<() => void>();
+  private readonly patchSavedSubs = new Set<(before: string, after: string) => void>();
   private readonly wheelSubs = new Set<() => void>();
   private opening: Promise<Library> | null = null;
 
@@ -232,6 +233,12 @@ export class Synth implements MidiSink {
           onFatal: (msg) => {
             this.error = msg;
             this.setStatus('error');
+            if (this.host) {
+              this.link.leave();
+              void this.host.ctx.close().catch(() => {});
+              this.host = null;
+              this.starting = null;
+            }
           },
         });
         this.host = host;
@@ -297,7 +304,8 @@ export class Synth implements MidiSink {
 
   /** Browsers start audio suspended until a user gesture; call from one. */
   resume(): void {
-    if (this.host && this.host.ctx.state !== 'running') void this.host.ctx.resume();
+    if (this.status === 'idle') void this.start().catch(() => {});
+    else if (this.host && this.host.ctx.state !== 'running') void this.host.ctx.resume().catch(() => {});
   }
 
   /** Send the whole state: parameters, matrix, LFO shapes, tables, noise, taps and the notes still held. */
@@ -343,6 +351,11 @@ export class Synth implements MidiSink {
   onPatch(fn: () => void): () => void {
     this.patchSubs.add(fn);
     return () => this.patchSubs.delete(fn);
+  }
+
+  onPatchSaved(fn: (before: string, after: string) => void): () => void {
+    this.patchSavedSubs.add(fn);
+    return () => this.patchSavedSubs.delete(fn);
   }
 
   private emitPatch(): void {
@@ -534,9 +547,11 @@ export class Synth implements MidiSink {
 
   /** Save the current state to the library: over the current user preset, or as a new one. */
   async saveToLibrary(meta: PatchMeta = this.meta, asNew = false): Promise<Entry> {
+    const before = this.presetId;
     const lib = await this.openLibrary();
     const { patch, assets } = await this.savePatch(meta);
     const e = await lib.save(patch, assets, asNew ? undefined : this.presetId);
+    for (const fn of this.patchSavedSubs) fn(before, e.id);
     this.meta = { ...e.patch.meta, tags: [...e.patch.meta.tags] };
     this.presetId = e.id;
     this.history.markClean();
@@ -706,19 +721,22 @@ export class Synth implements MidiSink {
    * Play the current preset's preview phrase (its first clip, or a phrase for
    * its category) on a channel of its own, so it never takes a key you hold.
    */
-  preview(): void {
+  preview(slot?: number): void {
     this.stopPreview();
-    const phrase = phraseFor({ meta: this.meta, clips: this.clips.clips });
+    const clip = slot === undefined ? undefined : this.clips.clips[slot];
+    if (slot !== undefined && !clip?.notes.length) return;
+    const phrase = clip ? phraseFromClip(clip) : phraseFor({ meta: this.meta, clips: this.clips.clips });
     const beat = 60_000 / toPlain(PARAMS[PARAM_ID['global.bpm']], this.bank.get(PARAM_ID['global.bpm']));
     const at = (fn: () => void, beats: number) => this.previewTimers.push(setTimeout(fn, beats * beat));
     for (const nt of phrase.notes) {
+      let id = 0;
       at(() => {
-        this.noteOn(nt.key, nt.velocity, PREVIEW_CHANNEL);
-        this.previewNotes.add(nt.key);
+        id = this.noteOn(nt.key, nt.velocity, PREVIEW_CHANNEL);
+        if (id) this.previewNotes.add(id);
       }, nt.at);
       at(() => {
-        this.noteOff(nt.key, PREVIEW_CHANNEL);
-        this.previewNotes.delete(nt.key);
+        this.releaseNote(id);
+        this.previewNotes.delete(id);
       }, nt.at + nt.len);
     }
     at(() => this.stopPreview(), phrase.beats + 0.5);
@@ -729,7 +747,7 @@ export class Synth implements MidiSink {
     if (!this.previewTimers.length) return;
     for (const t of this.previewTimers) clearTimeout(t);
     this.previewTimers = [];
-    for (const k of this.previewNotes) this.noteOff(k, PREVIEW_CHANNEL);
+    for (const id of this.previewNotes) this.releaseNote(id);
     this.previewNotes.clear();
     for (const fn of this.previewSubs) fn();
   }
@@ -878,11 +896,19 @@ export class Synth implements MidiSink {
   }
 
   noteOff(note: number, channel = 0, velocity = 0): void {
+    const id = this.byKey.get(`${channel}:${note}`)?.[0];
+    if (id !== undefined) this.releaseNote(id, velocity);
+  }
+
+  /** Release the note started by a specific pointer, even if a second input plays the same pitch. */
+  releaseNote(id: number, velocity = 0): void {
+    const held = this.held.get(id);
+    if (!held) return;
+    const { note, channel } = held;
     const k = `${channel}:${note}`;
-    const ids = this.byKey.get(k);
-    const id = ids?.shift();
-    if (id === undefined) return;
-    if (!ids!.length) this.byKey.delete(k);
+    const ids = this.byKey.get(k)!;
+    ids.splice(ids.indexOf(id), 1);
+    if (!ids.length) this.byKey.delete(k);
     this.held.delete(id);
     this.host?.send((w) => w.noteOff(0, note, channel, velocity, id));
     const rec = this.recording?.open.get(`${channel}:${note}`);

@@ -190,7 +190,11 @@ impl LfoState {
 
     /// Where the LFO is in its cycle, 0..1.
     pub fn phase(&self) -> f32 {
-        (self.phase - self.phase.floor()) as f32
+        if self.done && self.phase == 1.0 {
+            1.0
+        } else {
+            (self.phase - self.phase.floor()) as f32
+        }
     }
 
     /// Advance by `dt` seconds. `beat` is the absolute beat position (for
@@ -198,6 +202,7 @@ impl LfoState {
     /// before rise and delay.
     pub fn advance(&mut self, s: &LfoSettings, shape: &Shape, path: &Shape, dt: f32, beat: f64) -> (f32, f32) {
         self.time += dt;
+        let one_shot_curve = s.mode == MODE_ENV && s.kind == TYPE_NORMAL;
         if s.mode == MODE_FREE {
             match s.sync_beats {
                 Some(b) => self.phase = beat / b + s.phase0 as f64,
@@ -205,12 +210,15 @@ impl LfoState {
             }
         } else if self.time > s.delay && !self.done {
             self.phase += s.hz as f64 * dt as f64;
-            if s.mode == MODE_ENV && self.phase - s.phase0 as f64 >= 1.0 {
+            if one_shot_curve && self.phase >= 1.0 {
+                self.phase = 1.0;
+                self.done = true;
+            } else if s.mode == MODE_ENV && self.phase - s.phase0 as f64 >= 1.0 {
                 self.phase = s.phase0 as f64 + 0.999_999;
                 self.done = true;
             }
         }
-        let p = (self.phase - self.phase.floor()) as f32;
+        let p = if one_shot_curve { self.phase.clamp(0.0, 1.0) as f32 } else { (self.phase - self.phase.floor()) as f32 };
         let q = if s.reverse { 1.0 - p } else { p };
         let (x, y) = match s.kind {
             TYPE_PATH => path.eval_path(q.min(0.999_999)),
@@ -223,6 +231,11 @@ impl LfoState {
                 (self.hold, 0.0)
             }
             TYPE_LORENZ | TYPE_ROSSLER => self.chaos(s, dt),
+            _ if one_shot_curve => {
+                let points = shape.points();
+                let x = q.clamp(points[0].x, points[points.len() - 1].x);
+                (shape.eval(x), 0.0)
+            }
             _ => (shape.eval(q), 0.0),
         };
         // smoothing: a one-pole whose time grows with the Smooth control
@@ -332,15 +345,26 @@ mod tests {
     fn env_mode_plays_once() {
         let mut s = settings(10.0);
         s.mode = MODE_ENV;
-        let (shape, path) = (Shape::default_curve(), Shape::default_path());
+        let (mut shape, path) = (Shape::default_curve(), Shape::default_path());
+        shape.set(&[Point { x: 0.0, y: -0.75, c: 0.0 }, Point { x: 0.45, y: 1.0, c: 0.3 }, Point { x: 0.9, y: 0.42, c: 0.0 }], false);
         let mut st = LfoState::default();
         st.trigger(&s, 1);
-        for _ in 0..1000 {
+        for _ in 0..95 {
             st.advance(&s, &shape, &path, 0.001, 0.0);
         }
+        assert!(!st.done, "one-shot duration is the inverse of rate");
+        st.advance(&s, &shape, &path, 0.01, 0.0);
         assert!(st.done);
         let (x, _) = st.advance(&s, &shape, &path, 0.001, 0.0);
-        assert!(x < 0.0 && x > -0.1, "holds near the end of the shape: {x}");
+        assert!((x - 0.42).abs() < 1e-6);
+        assert_eq!(st.phase(), 1.0);
+        assert_eq!(st.advance(&s, &shape, &path, 2.0, 0.0).0, x);
+        st.trigger(&s, 2);
+        assert_eq!(st.advance(&s, &shape, &path, 0.0, 0.0).0, -0.75);
+        s.reverse = true;
+        s.phase0 = 0.4;
+        st.trigger(&s, 3);
+        assert_eq!(st.advance(&s, &shape, &path, 0.07, 0.0).0, -0.75);
     }
 
     #[test]

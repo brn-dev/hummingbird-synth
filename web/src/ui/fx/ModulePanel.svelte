@@ -51,6 +51,7 @@
     return () => (off1(), off2());
   });
   let dropError = $state('');
+  let irInput = $state<HTMLInputElement>();
   async function dropIr(file: File): Promise<void> {
     dropError = '';
     const ctx = synth.host?.ctx;
@@ -118,7 +119,13 @@
         if (f) void dropIr(f);
       }}
     >
-      <b>{irName}</b> · drop an audio file here to use your own impulse response
+      <b>{irName}</b>
+      <button onclick={() => irInput?.click()}>Import impulse response…</button>
+      <input bind:this={irInput} type="file" accept="audio/*,.wav,.flac,.aif,.aiff" hidden onchange={(e) => {
+        const file = e.currentTarget.files?.[0];
+        if (file) void dropIr(file);
+        e.currentTarget.value = '';
+      }} />
       {#if dropError}<p class="error">{dropError}</p>{/if}
     </div>
   {/if}

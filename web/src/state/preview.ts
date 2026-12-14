@@ -3,6 +3,7 @@
 // category (a riff for basses, a line for leads, chords for pads and keys).
 
 import type { Patch } from './patch';
+import type { Clip } from './seq';
 
 export interface PreviewNote {
   /** Beats from the start. */
@@ -32,12 +33,15 @@ const PHRASES: Record<string, Phrase> = {
 };
 const DEFAULT: Phrase = { beats: 3, notes: [n(0, 2, 48)] };
 
+export function phraseFromClip(clip: Clip, beats = clip.length): Phrase {
+  return { beats, notes: clip.notes.filter((x) => x.start < beats).map((x) => n(x.start, Math.min(x.length, beats - x.start), x.key, x.velocity)) };
+}
+
 /** The phrase for a patch: its own first clip (up to 8 beats), or its category's. */
 export function phraseFor(patch: Pick<Patch, 'meta' | 'clips'>): Phrase {
   const c = patch.clips?.[0];
   if (c && c.notes.length) {
-    const beats = Math.min(8, c.length);
-    return { beats, notes: c.notes.filter((x) => x.start < beats).map((x) => n(x.start, Math.min(x.length, beats - x.start), x.key, x.velocity)) };
+    return phraseFromClip(c, Math.min(8, c.length));
   }
   return PHRASES[patch.meta.category] ?? DEFAULT;
 }

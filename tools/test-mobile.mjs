@@ -1,0 +1,345 @@
+#!/usr/bin/env node
+// Run against npm run build output. Set HB_SHOTS to save the three main layouts.
+import assert from 'node:assert/strict';
+import { mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+
+const base = process.env.HB_BASE_PATH ?? '/';
+const server = await preview({ base, preview: { host: '127.0.0.1', port: 0 } });
+const address = server.httpServer.address();
+const url = `http://127.0.0.1:${address.port}${base}`;
+let browser;
+const pageErrors = [];
+const shotDir = process.env.HB_SHOTS;
+const assertNear = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.001, `${actual} ≈ ${expected}`);
+const button = (p, name) => p.getByRole('button', { name, exact: true });
+const param = (p, key) => p.locator(`.hb-stage [data-param="${key}"]`).first();
+const mod = (p) => p.getByRole('region', { name: 'Modulation dock' });
+const value = (p, key) => p.evaluate((k) => window.__synth.getParam(k), key);
+const held = (p) => p.evaluate(() => window.__synth.synth.heldNotes.length);
+function wavetable() {
+  const frames = 2048;
+  const wav = Buffer.alloc(44 + frames * 2);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(44100, 24);
+  wav.writeUInt32LE(88200, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(frames * 2, 40);
+  for (let i = 0; i < frames; i++) wav.writeInt16LE(Math.round(18000 * Math.sin(i / frames * Math.PI * 2)), 44 + i * 2);
+  return wav;
+}
+async function pinParam(p, key) {
+  const control = param(p, key).locator('..');
+  const pinned = control.getByRole('button', { name: /^Unpin / });
+  if (await pinned.count()) await pinned.click();
+  await control.getByRole('button', { name: /^Pin / }).click();
+}
+
+async function open(context) {
+  const p = await context.newPage();
+  p.setDefaultTimeout(8000);
+  p.on('pageerror', (error) => pageErrors.push(error.stack ?? error.message));
+  await p.goto(url);
+  await p.locator('.hb-cell').first().waitFor();
+  return p;
+}
+
+async function enable(p) {
+  const start = button(p, 'Enable audio');
+  if (await start.count()) await start.click();
+  await button(p, 'Audio on').waitFor();
+  await p.waitForFunction(() => window.__synth.stats().state === 'running');
+}
+
+async function assertLayout(p, width, layout, count) {
+  await p.waitForFunction((wanted) => document.querySelector('.hb').dataset.layout === wanted, layout);
+  const metric = await p.locator('.hb').evaluate((el) => ({
+    width: el.scrollWidth, pageWidth: document.documentElement.scrollWidth,
+    count: el.querySelectorAll('.hb-cell').length,
+  }));
+  assert.ok(metric.width <= width + 1 && metric.pageWidth <= width + 1, JSON.stringify(metric));
+  assert.equal(metric.count, count);
+}
+
+try {
+  browser = await chromium.launch({ channel: process.env.HB_BROWSER_CHANNEL || 'chrome', headless: true });
+  if (shotDir) await mkdir(shotDir, { recursive: true });
+  for (const [width, height, layout, count, shot] of [
+    [320, 640, 'compact', 1], [360, 800, 'compact', 1, 'compact'], [412, 915, 'compact', 1],
+    [700, 800, 'expanded', 2, 'expanded'], [800, 700, 'expanded', 2], [820, 1100, 'expanded', 2],
+    [1366, 768, 'desktop', 3, 'desktop'], [1920, 1080, 'desktop', 3],
+  ]) {
+    const touch = layout !== 'desktop';
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+    const p = await open(context);
+    await assertLayout(p, width, layout, count);
+    if (shotDir && shot) {
+      await p.waitForFunction(() => !!window.__synth.synth.tables.osc[0]);
+      await p.evaluate(() => document.fonts.ready);
+      await p.waitForTimeout(140);
+      await p.screenshot({ path: path.join(shotDir, `hummingbird-${shot}.png`) });
+    }
+    await context.close();
+  }
+  console.log('PASS eight representative viewports and document overflow');
+  if (process.env.HB_SHOTS_ONLY) process.exitCode = 0;
+  else {
+    const context = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
+    const p = await open(context);
+    await enable(p);
+    const later = (key, n) => p.evaluate(({ key, n }) => window.__synth.setParam(key, n), { key, n });
+    await pinParam(p, 'osc.a.wt_pos');
+    await pinParam(p, 'osc.a.warp1_amount');
+    await button(p, 'Filter 1').click();
+    await pinParam(p, 'filter.1.cutoff');
+    await button(p, 'Effects').click();
+    await p.getByLabel('Add an effect', { exact: true }).selectOption({ label: 'Distortion' });
+    await button(p, 'Edit Distortion 1').click();
+    const drive = p.locator('[data-param^="fx.distortion.1."][data-param$=".drive"]').first();
+    const fxKey = await drive.getAttribute('data-param');
+    await drive.locator('..').getByRole('button', { name: /^Pin / }).click();
+    await button(p, 'Performance').click();
+    for (const key of ['osc.a.wt_pos', 'osc.a.warp1_amount', 'filter.1.cutoff', fxKey]) {
+      const knob = param(p, key);
+      const pin = p.locator(`[data-pin="${key}"]`);
+      await pin.waitFor();
+      await later(key, 0.3);
+      assert.equal(await knob.getAttribute('aria-valuenow'), '30');
+      await knob.focus();
+      await p.keyboard.press('End');
+      assertNear(await value(p, key), 1);
+    }
+    console.log('PASS wavetable position, FM warp, cutoff and effect pin round-trip');
+
+    await button(p, 'Sound Design').click();
+    await button(p, 'Osc A').click();
+    await p.locator('[data-param="osc.a.warp1_mode"]').selectOption({ label: 'FM <- B' });
+    await p.getByLabel('Modulation source', { exact: true }).selectOption({ label: 'LFO 1' });
+    await button(mod(p), 'Assign').click();
+    await param(p, 'osc.a.warp1_amount').click();
+    const depth = mod(p).getByRole('slider', { name: /^Depth for / });
+    await depth.fill('33');
+    await button(mod(p), 'Pin depth').click();
+    await button(p, 'Filter 1').click();
+    await param(p, 'filter.1.cutoff').click();
+    await button(p, 'Effects').click();
+    await button(p, 'Edit Distortion 1').click();
+    await param(p, fxKey).click();
+    const routes = await p.evaluate(() => window.__synth.matrix());
+    assert.deepEqual(routes.map((r) => [r.dest, r.source]), [['osc.a.warp1_amount', 'LFO 1'], ['filter.1.cutoff', 'LFO 1'], [fxKey, 'LFO 1']]);
+    assertNear(routes[0].amount, 0.33);
+    await button(mod(p), 'Cancel').click();
+    console.log('PASS persistent LFO assignment across oscillator, filter and effect');
+
+    await button(p, 'Performance').click();
+    const pinnedDepth = p.locator('[data-pin="LFO 1 → osc.a.warp1_amount"] input');
+    assert.equal(await pinnedDepth.inputValue(), '33');
+    await pinnedDepth.fill('29');
+    assertNear((await p.evaluate(() => window.__synth.matrix()))[0].amount, 0.29);
+    const touch = await context.newCDPSession(p);
+    const point = async (target, id, y = 0.85) => {
+      await target.scrollIntoViewIfNeeded();
+      const r = await target.boundingBox();
+      return { x: r.x + r.width / 2, y: r.y + r.height * y, id };
+    };
+    const dispatch = (type, points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+    const c = await point(p.locator('.keyboard [data-note="60"]'), 1);
+    const e = await point(p.locator('.keyboard [data-note="64"]'), 2);
+    const cut = p.locator('[data-pin="filter.1.cutoff"] [role="slider"]');
+    await cut.scrollIntoViewIfNeeded();
+    const d = await point(cut, 3, 0.45);
+    await later('filter.1.cutoff', 0.4);
+    await dispatch('touchStart', [c, e]);
+    await p.waitForFunction(() => window.__synth.synth.heldNotes.length === 2);
+    await p.waitForFunction(() => window.__synth.telemetry().voicesActive >= 2 && window.__synth.telemetry().peakL > 0);
+    await dispatch('touchStart', [c, e, d]);
+    await dispatch('touchMove', [c, e, { ...d, y: d.y - 20 }]);
+    await p.waitForFunction(() => window.__synth.getParam('filter.1.cutoff') > 0.4);
+    assert.equal(await held(p), 2);
+    await dispatch('touchCancel', []);
+    await p.waitForFunction(() => window.__synth.synth.heldNotes.length === 0);
+    console.log('PASS two sounding notes and third-finger editing, plus touch cancellation');
+
+    await p.evaluate(() => {
+      const s = window.__synth;
+      s.synth.clips.edit(0, (c) => c.notes.push({ start: 0, length: 1, key: 60, velocity: 0.75, chance: 1, bend: 0 }));
+      s.setPlain('clip.enable', 1);
+      s.setPlain('clip.loop', 1);
+      s.seq.play(true);
+      window.originalAudio = s.synth.host.ctx;
+      window.originalWorklet = s.synth.host.node;
+    });
+    await p.waitForFunction(() => window.__synth.seq.state().playing);
+    const startBeat = await p.evaluate(() => window.__synth.seq.state().beat);
+    for (const [width, height, layout, panels] of [[700, 800, 'expanded', 2], [1366, 768, 'desktop', 3], [360, 800, 'compact', 1]]) {
+      await p.setViewportSize({ width, height });
+      await assertLayout(p, width, layout, panels);
+    }
+    await p.waitForFunction((before) => window.__synth.seq.state().beat > before, startBeat);
+    assert.ok(await p.evaluate(() => window.originalAudio === window.__synth.synth.host.ctx && window.originalWorklet === window.__synth.synth.host.node));
+    assert.equal((await p.evaluate(() => window.__synth.matrix())).length, 3);
+    await p.evaluate(() => window.__synth.seq.play(false));
+    console.log('PASS transport and same audio engine through fold/unfold/desktop transitions');
+
+    await button(p, 'Effects').click();
+    await button(p, 'Remove Distortion 1').click();
+    await p.getByLabel('Add an effect', { exact: true }).selectOption({ label: 'Distortion' });
+    await button(p, 'Performance').click();
+    await p.locator(`[data-pin="${fxKey}"]`).getByText('Effect unavailable', { exact: true }).waitFor();
+    console.log('PASS a recycled effect instance does not inherit the removed effect’s pin');
+
+    await button(p, 'Layout').click();
+    await button(p, 'New workspace').click();
+    await p.getByLabel('Workspace name', { exact: true }).fill('Fold lab');
+    await p.getByLabel('Workspace name', { exact: true }).press('Tab');
+    await p.getByLabel('Edit layout for').selectOption({ label: 'Expanded' });
+    await button(p, 'Move panel 2 earlier').click();
+    await p.getByLabel('Editor panel 2').selectOption({ label: 'Quick Edit' });
+    await p.getByRole('region', { name: 'Workspace editor' }).getByRole('button', { name: 'Done' }).click();
+    await p.evaluate(() => window.__synth.synth.saveSession());
+    await p.reload();
+    await p.getByRole('main', { name: 'Fold lab' }).waitFor();
+    await p.setViewportSize({ width: 700, height: 800 });
+    await assertLayout(p, 700, 'expanded', 2);
+    assert.deepEqual(await p.locator('.hb-paneltitle').allTextContents(), ['Filter 1', 'Quick Edit']);
+    console.log('PASS layout creation, panel reordering and persistence');
+
+    await enable(p);
+    await p.evaluate(() => { window.originalAudio = window.__synth.synth.host.ctx; });
+    await button(p, 'Layout').click();
+    await button(p, 'Classic UI').click();
+    await button(p, 'Classic').waitFor();
+    assert.ok(await p.evaluate(() => window.originalAudio === window.__synth.synth.host.ctx));
+    await button(p, 'Classic').click();
+    await p.getByRole('main', { name: 'Fold lab' }).waitFor();
+    console.log('PASS shared patch and audio engine with Classic UI');
+
+    const preset = await readFile(new URL('../tests/fixtures/patches/v3-routes.json', import.meta.url), 'utf8');
+    await p.evaluate((text) => window.__synth.loadPatch(text), preset);
+    await later('osc.a.wt_pos', 0.72);
+    const file = await p.evaluate(() => window.__synth.savePatch());
+    await later('osc.a.wt_pos', 0);
+    assert.deepEqual(await p.evaluate((text) => window.__synth.loadPatch(text), file), []);
+    assertNear(await value(p, 'osc.a.wt_pos'), 0.72);
+    console.log('PASS upstream preset import, edit and export');
+
+    await p.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Modulation', exact: true }).click();
+    await enable(p);
+    const graph = p.getByRole('img', { name: 'LFO 1 shape' }).first();
+    await graph.waitFor();
+    await button(p, 'Add').first().click();
+    const box = await graph.boundingBox();
+    const beforePoints = await graph.locator('.pt').count();
+    await graph.tap({ position: { x: box.width * 0.62, y: box.height * 0.25 } });
+    assert.equal(await graph.locator('.pt').count(), beforePoints + 1);
+    await p.locator('[data-param="lfo.1.mode"]').first().selectOption({ label: 'Env' });
+    assert.equal(await p.evaluate(() => window.__synth.getPlain('lfo.1.mode')), 2);
+    await p.evaluate(() => {
+      const s = window.__synth;
+      s.synth.lfo.set(0, 'curve', [{ x: 0, y: -0.75, c: 0 }, { x: 0.6, y: 1, c: 0.4 }, { x: 0.94, y: 0.42, c: 0 }]);
+      s.setPlain('lfo.1.bpm', 0);
+      s.setPlain('lfo.1.rate', 5);
+      s.setPlain('lfo.1.poly', 1);
+      s.setPlain('lfo.1.phase', 0);
+      s.noteOn(60);
+    });
+    await p.waitForFunction(() => window.__synth.telemetryAll().lfoPhase?.[0] === 1);
+    assertNear(await p.evaluate(() => window.__synth.telemetryAll().lfoValue[0]), 0.42);
+    await p.evaluate(() => { window.__synth.noteOff(60); window.__synth.noteOn(67); });
+    await p.waitForFunction(() => window.__synth.telemetryAll().lfoPhase?.[0] < 0.9);
+    await p.waitForFunction(() => window.__synth.telemetryAll().lfoPhase?.[0] === 1);
+    assertNear(await p.evaluate(() => window.__synth.telemetryAll().lfoValue[0]), 0.42);
+    await p.evaluate(() => window.__synth.noteOff(67));
+    console.log('PASS touch curve editing and one-shot LFO hold/retrigger');
+
+    await button(p, 'Sound Design').click();
+    await button(p, 'Osc A').click();
+    await p.locator('[data-param="osc.a.type"]').selectOption({ label: 'Wavetable' });
+    await p.locator('section[aria-label="Osc A"] input[accept=".wav,audio/wav"]').setInputFiles({
+      name: 'fold-test.wav', mimeType: 'audio/wav', buffer: wavetable(),
+    });
+    await p.waitForFunction(() => window.__synth.synth.tables.osc[0]?.name === 'fold-test');
+    const portable = JSON.parse(await p.evaluate(() => window.__synth.savePatch()));
+    assert.ok(portable.embedded[portable.tables[0].hash]);
+    await p.evaluate(() => window.__synth.synth.saveSession());
+    await p.reload();
+    await p.waitForFunction(() => window.__synth.synth.tables.osc[0]?.name === 'fold-test');
+    console.log('PASS WAV import, embedded export and restored local asset');
+
+    await p.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Sequencer', exact: true }).click();
+    await enable(p);
+    await button(p, 'Expand Piano roll').click();
+    const roll = p.getByRole('application', { name: /^Clip 1:/ }).locator('canvas');
+    await roll.waitFor();
+    await p.evaluate(() => {
+      window.__synth.synth.clips.edit(0, (c) => { c.notes = []; c.length = 4; });
+      window.__synth.setPlain('clip.slot', 1);
+      window.__synth.setPlain('clip.enable', 0);
+    });
+    const rollBox = await roll.boundingBox();
+    const notePos = { x: rollBox.width * 0.06, y: rollBox.height * 0.52 };
+    await roll.tap({ position: notePos });
+    await p.waitForFunction(() => window.__synth.synth.clips.clips[0].notes.length === 1);
+    await p.getByLabel('Audition mode').selectOption({ label: 'Selected clip' });
+    await button(p, 'Audition').click();
+    await p.waitForFunction(() => window.__synth.synth.previewing);
+    assert.equal(await p.evaluate(() => window.__synth.getPlain('clip.enable')), 0);
+    await button(p, 'Stop audition').click();
+    await button(p, 'Erase').click();
+    await roll.tap({ position: notePos });
+    await p.waitForFunction(() => window.__synth.synth.clips.clips[0].notes.length === 0);
+    console.log('PASS piano-roll touch draw and erase, plus audition with clip playback disabled');
+
+    await p.evaluate(() => navigator.serviceWorker.ready);
+    const installed = await p.evaluate(async () => {
+      const link = document.querySelector('link[rel="manifest"]');
+      const manifest = await (await fetch(link.href)).json();
+      const worker = await navigator.serviceWorker.ready;
+      const icons = await Promise.all(manifest.icons.map(async ({ src }) => (await fetch(new URL(src, link.href))).ok));
+      return {
+        start: new URL(manifest.start_url, link.href).href,
+        scope: worker.scope,
+        logo: document.querySelector('.hb-brand img').naturalWidth,
+        icons,
+      };
+    });
+    assert.equal(installed.start, url);
+    assert.equal(installed.scope, url);
+    assert.ok(installed.logo > 0 && installed.icons.every(Boolean));
+    await p.reload();
+    await p.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    await p.reload();
+    await enable(p);
+    await button(p, 'Sound Design').click();
+    await button(p, 'Osc A').click();
+    assert.equal(await p.getByLabel('Osc A source', { exact: true }).count(), 1);
+    await button(p, 'Save preset').click();
+    await p.getByRole('status').filter({ hasText: 'Saved' }).waitFor();
+    await p.evaluate(() => window.__synth.loadPreset('Reese'));
+    assert.equal(await p.evaluate(() => window.__synth.preset().meta.name), 'Reese');
+    await button(p, 'Browse presets').click();
+    await button(p, 'Favorite').click();
+    await button(p, 'Favorites').click();
+    const list = p.getByRole('listbox', { name: 'Presets' });
+    await list.getByRole('option', { name: /Reese/ }).waitFor();
+    assert.equal(await list.getByRole('option').count(), 1);
+    await button(p, 'Recently edited').click();
+    await list.getByRole('option', { name: /mine/ }).first().waitFor();
+    console.log('PASS offline reload, audio, local preset saving and factory loading');
+    await context.close();
+  }
+  assert.deepEqual(pageErrors, []);
+} finally {
+  await browser?.close();
+  await server.close();
+}

@@ -9,6 +9,8 @@
   import { PARAMS, PARAM_ID, type ParamKey } from '../../gen/params';
   import { toNorm, toPlain } from '../../state/param-math';
   import type { ParamBank } from '../../state/bank';
+  import { adaptiveControls } from '../adaptive/instrument.svelte';
+  import { menu } from './menu.svelte';
 
   let {
     param,
@@ -20,6 +22,7 @@
   }: { param: ParamKey; label?: string; max?: number; wide?: boolean; group?: (index: number) => string; join?: { of: readonly number[]; label: string } | null } = $props();
 
   const bank = getContext<ParamBank>('bank');
+  const adaptive = adaptiveControls();
   const info = $derived(PARAMS[PARAM_ID[param]]);
   const options = $derived(info.curve.kind === 'enum' ? info.curve.options : []);
   /** Options by section, in order of first appearance. */
@@ -51,7 +54,12 @@
 
 <label class="select" class:wide data-explain={param} title={info.explain}>
   <span class="label">{label ?? info.short}</span>
-  <select aria-label={info.name} value={shown} onchange={(e) => pick(Number((e.currentTarget as HTMLSelectElement).value))}>
+  <select aria-label={info.name} data-param={param} value={shown}
+    oncontextmenu={adaptive ? (e) => menu.show(e, [
+      { label: 'Toggle pin', action: () => adaptive.togglePin(param) },
+      { label: 'Reset to default', action: () => bank.set(info.id, info.def) },
+    ]) : undefined}
+    onchange={(e) => pick(Number((e.currentTarget as HTMLSelectElement).value))}>
     {#if group}
       {#each sections as [g, idx] (g)}
         <optgroup label={g}>{#each idx as i (i)}{#if !(joined(i) && i !== join!.of[0])}<option value={i}>{joined(i) ? join!.label : options[i]}</option>{/if}{/each}</optgroup>

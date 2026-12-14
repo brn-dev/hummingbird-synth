@@ -27,13 +27,15 @@ step('gen-schema', run('node', ['tools/gen-schema.mjs'], { stdio: quiet ? 'ignor
 step('cargo build', run('cargo', ['build', '--release', '--target', 'wasm32-unknown-unknown', ...MODULES.flatMap((m) => ['-p', m.crate]), ...(quiet ? ['--quiet'] : [])]));
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
-const opt = has('wasm-opt');
-if (!opt) console.warn('build-wasm: wasm-opt not found (brew install binaryen); copying unoptimized modules');
+const optimizerScript = process.env.BINARYEN_WASM_OPT;
+const opt = optimizerScript || has('wasm-opt');
+if (!opt) console.warn('build-wasm: wasm-opt not found; copying unoptimized modules');
 const sizes = [];
 for (const m of MODULES) {
   const src = path.join(TARGET, m.src);
   const out = path.join(OUT_DIR, m.out);
-  if (opt) step(`wasm-opt ${m.out}`, run('wasm-opt', ['-O3', src, '-o', out]));
+  if (optimizerScript) step(`wasm-opt ${m.out}`, run(process.execPath, [optimizerScript, '-O3', src, '-o', out]));
+  else if (opt) step(`wasm-opt ${m.out}`, run('wasm-opt', ['-O3', src, '-o', out]));
   else fs.copyFileSync(src, out);
   const bytes = fs.readFileSync(out);
   const imports = WebAssembly.Module.imports(new WebAssembly.Module(bytes));

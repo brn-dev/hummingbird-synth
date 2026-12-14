@@ -26,7 +26,7 @@
   import { editorView } from '../../editor/editor.svelte';
   import { sampleEditor } from '../../sampler/sampler.svelte';
 
-  let { osc }: { osc: number } = $props();
+  let { osc, onreference }: { osc: number; onreference?: (osc: number) => void } = $props();
   const synth = getContext<Synth>('synth');
   const L = $derived('abc'[osc]);
   const NAME = $derived(`Osc ${L.toUpperCase()}`);
@@ -38,11 +38,14 @@
   const plain = (key: ParamKey) => toPlain(PARAMS[PARAM_ID[key]], synth.bank.get(PARAM_ID[key]));
   let type = $state(0);
   let remapOn = $state(false);
+  let warps = $state([0, 0]);
   let filterOn = $state(false);
   $effect(() => {
     const ids = [PARAM_ID[k('warp1_mode')], PARAM_ID[k('warp2_mode')]];
     const read = () => {
-      remapOn = ids.some((id) => [12, 13, 14, 15].includes(toPlain(PARAMS[id], synth.bank.get(id))));
+      const modes = ids.map((id) => toPlain(PARAMS[id], synth.bank.get(id)));
+      warps = modes;
+      remapOn = modes.some((mode) => mode >= 12 && mode <= 15);
       type = plain(k('type'));
       filterOn = plain(k('sp_filter')) >= 0.5;
     };
@@ -148,6 +151,10 @@
   }
 
   const current = $derived(type === TYPE.wavetable ? `table:${tableName}` : type === TYPE.multi ? `multi:${multiName}` : '__rec');
+  const warpLinks = $derived([...new Set(warps.flatMap((mode) => {
+    for (const start of [17, 24, 32, 39]) if (mode >= start && mode <= start + 2 && mode - start !== osc) return [mode - start];
+    return [];
+  }))]);
 </script>
 
 <section
@@ -205,7 +212,9 @@
       title={type === TYPE.wavetable ? 'Edit this wavetable' : 'Edit this recording'}
       onclick={() => (type === TYPE.wavetable ? editorView.open(synth.tables, osc) : sampleEditor.open(osc))}>✎</button
     >
-    <div class="route"><Select param={k('route')} label="" join={serial ? IN_SERIES : null} /></div>
+    {#if !onreference}
+      <div class="route"><Select param={k('route')} label="" join={serial ? IN_SERIES : null} /></div>
+    {/if}
     <input bind:this={fileInput} type="file" accept=".wav,audio/wav" hidden onchange={(e) => {
       const f = (e.currentTarget as HTMLInputElement).files?.[0];
       if (f) void importWav(f);
@@ -251,6 +260,11 @@
       <Select param={k('warp2_mode')} max={WARP_MAX} />
       <Knob param={k('warp2_amount')} label="Amt" size={26} {color} />
     </div>
+    {#if onreference && warpLinks.length}
+      <div class="row">
+        {#each warpLinks as other (other)}<button onclick={() => onreference?.(other)}>Edit warp source · Osc {'ABC'[other]}</button>{/each}
+      </div>
+    {/if}
     {#if remapOn}
       <div class="remap"><span>Remap curve</span><RemapEditor {osc} {color} width={170} height={64} /></div>
     {/if}
@@ -340,6 +354,7 @@
   {/if}
   <details class="more">
     <summary>{type === TYPE.wavetable ? 'Unison, phase and key range' : type === TYPE.sample ? 'Unison and key range' : 'Pitch and key range'}</summary>
+    {#if onreference}<Select param={k('route')} label="Output routing" join={serial ? IN_SERIES : null} />{/if}
     {#if type === TYPE.wavetable || type === TYPE.sample}
       <div class="grid small">
         <Knob param={k('unison')} size={24} {color} />

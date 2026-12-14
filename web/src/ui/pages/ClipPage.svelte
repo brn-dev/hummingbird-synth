@@ -15,11 +15,13 @@
   import Select from '../primitives/Select.svelte';
   import Toggle from '../primitives/Toggle.svelte';
   import PianoRoll from '../seq/PianoRoll.svelte';
+  import { adaptiveControls } from '../adaptive/instrument.svelte';
   import AutoLane from '../seq/AutoLane.svelte';
   import { download, pick } from '../browser/files';
   import { onFrame } from '../frame';
 
   const synth = getContext<Synth>('synth');
+  const adaptive = adaptiveControls();
   const color = 'var(--macro)';
   let slot = $state(0);
   let playingSlot = $state(-1);
@@ -139,7 +141,7 @@
         ></label
       >
       <label>Grid <select bind:value={grid}>{#each [1, 0.5, 0.25, 0.125] as g (g)}<option value={g}>{`1/${4 / g}`}</option>{/each}</select></label>
-      <span class="faint">{clip.notes.length} notes · click to add, drag to move or stretch, Alt-click to delete, scroll for velocity</span>
+      <span class="faint">{clip.notes.length} notes{adaptive ? '' : ' · click to add, drag to move or stretch, Alt-click to delete, scroll for velocity'}</span>
       <button onclick={importMidi}>Import MIDI…</button>
       <button onclick={exportMidi} disabled={!clip.notes.length}>Export MIDI</button>
       <button onclick={() => synth.clips.edit(slot, (c) => (c.notes = []))} disabled={!clip.notes.length}>Clear</button>

@@ -69,24 +69,29 @@ export class EngineHost {
   static async create(events: HostEvents = {}): Promise<EngineHost> {
     if (!window.isSecureContext) throw new Error('audio needs a secure page (https or localhost)');
     const ctx = new AudioContext({ latencyHint: 'interactive' });
-    if (!ctx.audioWorklet) throw new Error('this browser has no AudioWorklet support');
-    const [wasm] = await Promise.all([
-      fetch(engineUrl).then((r) => {
-        if (!r.ok) throw new Error(`engine.wasm: HTTP ${r.status}`);
-        return r.arrayBuffer();
-      }),
-      ctx.audioWorklet.addModule(processorUrl),
-    ]);
-    const node = new AudioWorkletNode(ctx, 'wt-engine', {
-      numberOfInputs: 0,
-      numberOfOutputs: 1,
-      outputChannelCount: [2],
-      processorOptions: { wasm },
-    });
-    const host = new EngineHost(ctx, node, events);
-    await host.ready;
-    node.connect(ctx.destination);
-    return host;
+    try {
+      if (!ctx.audioWorklet) throw new Error('this browser has no AudioWorklet support');
+      const [wasm] = await Promise.all([
+        fetch(engineUrl).then((r) => {
+          if (!r.ok) throw new Error(`engine.wasm: HTTP ${r.status}`);
+          return r.arrayBuffer();
+        }),
+        ctx.audioWorklet.addModule(processorUrl),
+      ]);
+      const node = new AudioWorkletNode(ctx, 'wt-engine', {
+        numberOfInputs: 0,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        processorOptions: { wasm },
+      });
+      const host = new EngineHost(ctx, node, events);
+      await host.ready;
+      node.connect(ctx.destination);
+      return host;
+    } catch (error) {
+      await ctx.close().catch(() => {});
+      throw error;
+    }
   }
 
   private post(msg: ToWorklet, transfer: Transferable[] = []): void {

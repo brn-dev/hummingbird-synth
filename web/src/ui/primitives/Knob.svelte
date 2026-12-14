@@ -19,6 +19,8 @@
   import { sourceColor } from '../mod/sources';
   import { onFrame } from '../frame';
   import { menu } from './menu.svelte';
+  import { adaptiveControls } from '../adaptive/instrument.svelte';
+  import PinButton from '../adaptive/PinButton.svelte';
 
   let {
     param,
@@ -27,6 +29,9 @@
     color = 'var(--accent)',
     compact = false,
     inline = false,
+    linear = false,
+    range,
+    pinAction = true,
   }: {
     param: ParamKey;
     label?: string;
@@ -35,10 +40,14 @@
     compact?: boolean;
     /** Name and value beside the dial instead of under it, for a row with little height (the top bar). */
     inline?: boolean;
+    linear?: boolean;
+    range?: [number, number];
+    pinAction?: boolean;
   } = $props();
 
   const bank = getContext<ParamBank>('bank');
   const synth = getContext<Synth | undefined>('synth');
+  const adaptive = adaptiveControls();
   const info = $derived(PARAMS[PARAM_ID[param]]);
   const modulatable = $derived(!!(info.flags & FLAG.mod));
   let value = $state(0);
@@ -111,6 +120,11 @@
       learning ? { label: 'Stop MIDI learn', action: () => l?.cancel() } : { label: 'MIDI learn', action: () => l?.arm(param), disabled: !l },
       ...(cc !== null ? [{ label: `Forget CC ${cc}`, action: () => l?.clear(param) }] : []),
       { label: 'Reset to default', action: () => set(info.def) },
+      ...(adaptive ? [
+        { label: adaptive.board.some((p) => !p.route && p.key === param && adaptive.available(p)) ? 'Unpin parameter' : 'Pin parameter', action: () => adaptive.togglePin(param) },
+        { label: 'Enter exact value', action: startEdit },
+        ...(modulatable ? [{ label: 'Inspect modulations', action: () => (adaptive.inspector = { key: param }) }] : []),
+      ] : []),
       ...(mods.length ? [{ label: mods.length > 1 ? `Remove ${mods.length} modulations` : 'Remove modulation', action: () => mods.forEach((m) => synth?.matrix.remove(m.slot)) }] : []),
     ]);
   }
@@ -148,39 +162,73 @@
     bank.set(info.id, snap(info, v));
   }
 
+  function adjust(v: number): void {
+    if (range) v = Math.max(Math.min(value, range[0]), Math.min(Math.max(value, range[1]), v));
+    set(v);
+  }
+
   let dragFrom = 0;
+  let dragX = 0;
   let dragValue = 0;
+  let pointer: number | null = null;
+  let moved = false;
+  let valueTap = false;
   /** Slot whose amount an Alt-drag is changing, or -1. */
   let dragSlot = -1;
   function onpointerdown(e: PointerEvent): void {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || pointer !== null || (e.target as HTMLElement).tagName === 'INPUT') return;
     const el = e.currentTarget as HTMLElement;
     el.focus();
+    if (adaptive?.assigning && modulatable) {
+      e.preventDefault();
+      adaptive.assign(param);
+      return;
+    }
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
       startEdit();
       return;
     }
     el.setPointerCapture(e.pointerId);
+    pointer = e.pointerId;
+    moved = false;
+    valueTap = !!(e.target as Element).closest('.value');
     dragFrom = e.clientY;
+    dragX = e.clientX;
     dragSlot = e.altKey && mods.length ? mods[0].slot : -1;
     dragValue = dragSlot >= 0 ? (synth!.matrix.slots[dragSlot]?.amount ?? 0) : value;
     e.preventDefault();
   }
   function onpointermove(e: PointerEvent): void {
     const el = e.currentTarget as HTMLElement;
-    if (!el.hasPointerCapture(e.pointerId)) return;
-    const px = e.shiftKey ? 1200 : 200; // pixels for the whole range
-    const v = dragValue + (dragFrom - e.clientY) / px;
+    if (pointer !== e.pointerId || !el.hasPointerCapture(e.pointerId)) return;
+    const delta = linear ? e.clientX - dragX : dragFrom - e.clientY;
+    if (!moved && Math.abs(delta) < 3) return;
+    moved = true;
+    const px = e.shiftKey || adaptive?.fine ? 1200 : 200;
+    const v = dragValue + delta / px * (range ? range[1] - range[0] : 1);
     if (dragSlot >= 0) synth!.matrix.update(dragSlot, { amount: Math.fround(Math.max(-1, Math.min(1, v))) });
-    else set(v);
+    else adjust(v);
+  }
+
+  function end(e: PointerEvent) {
+    if (pointer !== e.pointerId) return;
+    pointer = null;
+    if (e.type === 'pointerup' && adaptive && !moved && valueTap) startEdit();
   }
   function onwheel(e: WheelEvent): void {
     e.preventDefault();
+    if (adaptive?.assigning && modulatable) return;
     const dir = e.deltaY < 0 ? 1 : -1;
-    set(value + dir * (stepCount ? 1 / stepCount : e.shiftKey ? 0.002 : 0.02));
+    adjust(value + dir * (stepCount ? 1 / stepCount : e.shiftKey || adaptive?.fine ? 0.002 : 0.02));
   }
   function onkeydown(e: KeyboardEvent): void {
+    if (adaptive?.assigning && modulatable && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      e.stopPropagation();
+      adaptive.assign(param);
+      return;
+    }
     const fine = stepCount ? 1 / stepCount : e.shiftKey ? 0.001 : 0.01;
     switch (e.key) {
       case 'ArrowUp':
@@ -226,12 +274,14 @@
     queueMicrotask(() => input?.select());
   }
   function commit(): void {
+    if (!editing) return;
     const v = parse(info, draft);
     if (v != null) set(v);
     editing = false;
   }
 </script>
 
+{#snippet dial()}
 <div
   class="knob"
   role="slider"
@@ -244,6 +294,8 @@
   title={`${info.explain}${mods.length ? `\nModulated by ${modText} (Alt-drag to change)` : ''}${cc !== null ? `\nMIDI CC ${cc}` : ''}${learning ? '\nMove a MIDI control to tie it to this knob' : ''}`}
   class:learning
   class:inline
+  class:linear
+  class:armed={adaptive?.assigning && modulatable}
   data-param={param}
   data-explain={param}
   data-mod={modulatable ? '1' : '0'}
@@ -251,11 +303,24 @@
   style:--knob-w={`${Math.max(compact ? 38 : 44, size + 18)}px`}
   {onpointerdown}
   {onpointermove}
+  onpointerup={end}
+  onpointercancel={end}
+  onlostpointercapture={end}
   {onwheel}
   {onkeydown}
   {oncontextmenu}
-  ondblclick={() => set(info.def)}
+  ondblclick={() => { if (!adaptive?.assigning) set(info.def); }}
 >
+  {#if linear}
+    <div class="linear-track" aria-hidden="true">
+      <span class="linear-fill" style:width={`${value * 100}%`}></span>
+      {#each mods.slice(0, 2) as m (m.slot)}
+        {@const [lo, hi] = ring(m).map((a) => (a - A0) / (A1 - A0) * 100)}
+        <span class="linear-ring" style:left={`${lo}%`} style:width={`${hi - lo}%`} style:background={m.color}></span>
+      {/each}
+      {#if live !== null && mods.length}<span class="linear-dot" style:left={`${live * 100}%`} style:background={mods[0].color}></span>{/if}
+    </div>
+  {:else}
   <svg width={size} height={size} viewBox="-50 -50 100 100" aria-hidden="true">
     <circle class="face" r="30" />
     <path class="track" d={arc(A0, A1)} />
@@ -270,6 +335,7 @@
       <circle class="dot" cx={x} cy={y} r="4.5" style:fill={mods[0].color} />
     {/if}
   </svg>
+  {/if}
   {#if cc !== null || learning}<span class="cc" aria-hidden="true">{learning ? 'learn' : `CC${cc}`}</span>{/if}
   <div class="label">{label ?? info.short}</div>
   {#if editing}
@@ -277,6 +343,7 @@
       bind:this={input}
       bind:value={draft}
       class="edit"
+      inputmode="decimal"
       aria-label={`${info.name} value`}
       onkeydown={(e) => {
         e.stopPropagation();
@@ -289,6 +356,20 @@
     <div class="value">{text}</div>
   {/if}
 </div>
+{/snippet}
+
+{#if adaptive && pinAction}
+  <div class="hb-dial">
+    {@render dial()}
+    <PinButton {param} />
+    {#if mods.length}
+      <button class="hb-mod-count" type="button" title={modText} aria-label={`Inspect ${info.name} modulation`}
+        style:--mod={mods[0].color} onclick={() => (adaptive.inspector = { key: param })}>{mods.length}</button>
+    {/if}
+  </div>
+{:else}
+  {@render dial()}
+{/if}
 
 <style>
   .knob {
@@ -306,6 +387,33 @@
   .knob:focus-visible {
     box-shadow: 0 0 0 2px var(--knob-color);
   }
+  .knob.armed {
+    outline: 1px dashed var(--lfo);
+    cursor: crosshair;
+  }
+  .knob.linear {
+    width: 100%;
+    min-height: 55px;
+    padding: 8px;
+    cursor: ew-resize;
+  }
+  .linear-track {
+    position: relative;
+    align-self: center;
+    width: 100%;
+    height: 5px;
+    background: var(--knob-track);
+    border-radius: 6px;
+  }
+  .linear-fill, .linear-ring, .linear-dot {
+    height: 100%;
+    border-radius: inherit;
+    position: absolute;
+    left: 0;
+    background: var(--knob-color);
+  }
+  .linear-ring { height: 2px; top: -3px; }
+  .linear-dot { width: 5px; transform: translateX(-50%); }
   .knob {
     position: relative;
   }

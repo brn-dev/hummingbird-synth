@@ -1,17 +1,24 @@
-# birdsynth
+# Hummingbird Synth
 
-A wavetable synthesizer for the browser, with the feature set of a modern
-software wavetable synth (modelled on Serum 2) and an explainer layer that
-shows how each stage works using live signals from the engine.
+A touch-first wavetable synthesizer for phones, foldables, tablets and desktops,
+forked from [birdsynth](https://github.com/davenull/birdsynth). Hummingbird uses
+one, two or several independently configurable panels according to the space
+available. Use **Layout → Classic UI** to open the original desktop faceplate
+with the current sound and transport.
 
 The DSP engine is written in Rust and compiled to WebAssembly (simd128), with
 no imports. It runs inside an AudioWorklet. The UI is Svelte 5 + TypeScript.
 
-**Play it:** https://birdsynth.abusing.technology
+[Play Hummingbird Synth on GitHub Pages](https://brn-dev.github.io/hummingbird-synth/).
 
-![birdsynth's OSC page playing the Choir Pad preset: two oscillators on a vowel wavetable, shown in 3D, through a formant filter, with the envelopes, LFOs, macros, transport and keyboard below](docs/screenshot.png)
+For a local copy, run `npm ci`, `npm run build`, then `npm run preview`. Open
+[the local production preview](http://localhost:4173) and tap **Enable audio**.
+The production build includes offline installation. See the [Hummingbird guide](docs/hummingbird.md)
+for the mobile controls, architecture, test results and foldable-device checks.
 
-## What's in it
+## Inherited features and Classic UI
+
+The screenshots in this section show the Classic interface.
 
 - **Oscillators:** three main oscillators, each one of five types:
   - wavetable: 256 frames, band-limited per octave
@@ -76,23 +83,19 @@ no imports. It runs inside an AudioWorklet. The UI is Svelte 5 + TypeScript.
 
 ## Running your own
 
-No build tools needed: the site and its link service come as one image on
-Docker Hub, [djbird/birdsynth](https://hub.docker.com/r/djbird/birdsynth), for
-linux/amd64 and linux/arm64. With Docker and Compose, fetch
-[compose.yaml](compose.yaml) and start it:
+Build Hummingbird and its optional Link relay from this checkout, then serve them
+with the existing nginx container:
 
 ```bash
-curl -O https://raw.githubusercontent.com/davenull/birdsynth/main/compose.yaml
+npm ci
+npm run build
+docker build -t hummingbird-synth -f deploy/Containerfile .
+docker run --rm -p 8080:8080 hummingbird-synth
 ```
 
-```bash
-docker compose up -d
-```
-
-Then open http://localhost:8080 on the same computer. To update, run
-`docker compose pull` and then `docker compose up -d` again; `docker compose down`
-stops it. Without Compose, `docker run -d -p 8080:8080 --restart unless-stopped djbird/birdsynth`
-does the same.
+Open [the container](http://localhost:8080) on the host. With Compose, run
+`docker compose up --build -d` after the npm build. The legacy publish script in
+`deploy/` is specific to the upstream hosting setup.
 
 - **Other computers and phones:** browsers only start the synth's audio on
   secure pages, `https://` or `localhost`. Opened as plain
@@ -103,8 +106,8 @@ does the same.
   The proxy has to pass WebSockets through for `/sync` (Caddy and Traefik do
   by default).
 - **Port and version:** `BIRDSYNTH_PORT=9000 docker compose up -d` serves it on
-  another port (8080 is a popular one). `BIRDSYNTH_IMAGE=docker.io/djbird/birdsynth:<tag>`
-  pins a release; the tags on Docker Hub are the release dates.
+  another port (8080 is a popular one). `BIRDSYNTH_IMAGE` changes the name of the
+  locally built image.
 - **Link:** the container runs its own link service at `/sync`, so linking over
   the network works on your copy too. It puts together the visitors who come
   from the same network: their address, or the `X-Forwarded-For` a proxy on a
@@ -124,7 +127,7 @@ does the same.
 | `npm run preview` | Serves `dist/` on :4173. |
 | `npm run gen` | Regenerates the codecs from `params/` and `schema/`. |
 | `npm run check` | svelte-check type checking. |
-| `deploy/deploy.sh` | Builds the site and runs it as a container on the host named in the script (port 8001). |
+| `npm run test:mobile` | Runs Playwright against the production output with local Chrome. |
 | `node tools/screenshots.mjs` | Retakes this README's screenshots in headless Chrome (`--url http://localhost:4173` for a local build; name shots to retake only those). |
 
 ## Playing

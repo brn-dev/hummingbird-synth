@@ -8,6 +8,8 @@
 <script lang="ts">
   import { getContext, onMount } from 'svelte';
   import type { Synth } from '../../synth';
+  import { adaptiveControls } from '../adaptive/instrument.svelte';
+  import { decodePins, type Pin } from '../adaptive/workspaces';
   import { tagCloud, type Entry, type Library } from '../../state/library';
   import { exportFile, type PatchMeta } from '../../state/patch';
   import { browse } from './browse.svelte';
@@ -16,6 +18,7 @@
   import type { ParamKey } from '../../gen/params';
 
   const synth = getContext<Synth>('synth');
+  const adaptive = adaptiveControls();
   let lib = $state<Library | null>(null);
   let version = $state(0);
   let current = $state(synth.presetId);
@@ -30,6 +33,7 @@
   let seed = $state(1);
   /** The two parents of the hybrid now loaded (so Roll again makes another of the same two). */
   let parents = $state<[string, string] | null>(null);
+  let filtersOpen = $state(false);
 
   onMount(() => {
     let offLib = () => {};
@@ -135,12 +139,27 @@
     download(fileName(patch.meta.name), exportFile(patch, assets));
   }
 
+  async function exportWithPins(): Promise<void> {
+    const { patch, assets } = await synth.savePatch();
+    const portable = JSON.parse(exportFile(patch, assets));
+    portable.hummingbird = { version: 1, pins: adaptive?.patchPins.filter((pin) => adaptive.available(pin)) ?? [] };
+    download(fileName(patch.meta.name), JSON.stringify(portable, null, 1));
+  }
+
   async function importFiles(): Promise<void> {
     const files = await pick('.json,application/json', true);
     let last: Entry | null = null;
     for (const f of files) {
       try {
-        last = (await lib?.importText(await f.text())) ?? null;
+        const text = await f.text();
+        const entry = await lib?.importText(text);
+        if (!entry) continue;
+        last = entry;
+        if (adaptive) {
+          const extra = JSON.parse(text).hummingbird;
+          if (extra?.version === 1) adaptive.data.patches[entry.id] = decodePins(extra.pins).map((pin): Pin => pin.effect
+            ? { ...pin, effect: { patch: entry.id, revision: 0 } } : pin);
+        }
       } catch (err) {
         say(`${f.name}: ${(err as Error).message}`);
       }
@@ -165,8 +184,14 @@
 </script>
 
 <section class="browser panel" aria-label="Preset browser" data-explain="browser">
-  <div class="filters">
+  <div class="filters" class:mobile-filter-open={filtersOpen}>
     <input class="search" type="search" placeholder="Search presets" aria-label="Search presets" bind:value={browse.query.text} />
+    <div class="seg preset-views" role="group" aria-label="Preset collection">
+      {#each [{ id: 'all', title: 'All presets' }, { id: 'favorite', title: 'Favorites' }, { id: 'recent', title: 'Recently edited' }] as view (view.id)}
+        <button aria-pressed={browse.collection === view.id} onclick={() => browse.collection = view.id as typeof browse.collection}>{view.title}</button>
+      {/each}
+      {#if adaptive}<button class="mobile-filters" aria-expanded={filtersOpen} onclick={() => filtersOpen = !filtersOpen}>Filters</button>{/if}
+    </div>
     <div class="seg" role="group" aria-label="Source">
       {#each [['all', 'All'], ['factory', 'Factory'], ['user', 'Mine']] as [v, t] (v)}
         <button class:on={browse.query.source === v} onclick={() => (browse.query.source = v as 'all')}>{t}</button>
@@ -277,6 +302,7 @@
     <div class="head">Preview</div>
     <div class="actions">
       <button class:on={previewing} aria-pressed={previewing} onclick={() => (previewing ? synth.stopPreview() : synth.preview())}>{previewing ? '■ Stop' : '▶ Play preview'}</button>
+      {#if current}<button aria-pressed={browse.favorites.includes(current)} onclick={() => browse.toggleFavorite(current)}>{browse.favorites.includes(current) ? 'Favorited' : 'Favorite'}</button>{/if}
       <span class="faint">its first clip, or a phrase for its category</span>
     </div>
     <div class="macros" data-explain="macro" aria-label="Macros">
@@ -296,6 +322,7 @@
       <button class="primary" onclick={() => save(false)}>{isUser ? 'Save' : 'Save copy'}</button>
       <button onclick={() => save(true)}>Save as new</button>
       <button onclick={exportCurrent} title="One file with the preset and any wavetables and impulse responses it uses">Export…</button>
+      {#if adaptive?.patchPins.length}<button onclick={exportWithPins}>Export with pins…</button>{/if}
       <button onclick={importFiles}>Import…</button>
       <button onclick={() => synth.loadEntry('factory:Init')}>Init</button>
       {#if isUser}
@@ -311,6 +338,8 @@
 </section>
 
 <style>
+  .mobile-filters { display: none; }
+  .preset-views { flex-wrap: wrap; }
   .browser {
     height: 100%;
     display: grid;

@@ -7,7 +7,14 @@
   import type { Synth } from '../../synth';
   import { onFrame } from '../frame';
 
-  let { synth, low = 36, high = 84 }: { synth: Synth; low?: number; high?: number } = $props();
+  let {
+    synth, low = 36, high = 84, velocity = 0.8, dynamic = false, sustain = false, latch = 'off',
+    scale, constrain = false, reset = 0, hidden = false,
+  }: {
+    synth: Synth; low?: number; high?: number; velocity?: number; dynamic?: boolean;
+    sustain?: boolean; latch?: 'off' | 'note' | 'chord'; scale?: Set<number>;
+    constrain?: boolean; reset?: number; hidden?: boolean;
+  } = $props();
 
   const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   const isBlack = (n: number) => [1, 3, 6, 8, 10].includes(n % 12);
@@ -24,30 +31,92 @@
   });
 
   let sounding = $state(new Set<number>());
-  const pressed = new Map<number, number>(); // pointerId -> note
+  const active = new Set<number>();
+  const pressed = new Map<number, { note: number; id: number }>();
+  const sustained = new Set<number>();
+  const latched = new Map<number, number>();
 
-  onMount(() =>
-    onFrame(() => {
-      const next = new Set(synth.telemetry().notes);
-      if (next.size !== sounding.size || [...next].some((n) => !sounding.has(n))) sounding = next;
-    }),
-  );
+  function clearHeld() {
+    for (const id of sustained) synth.releaseNote(id);
+    for (const id of latched.values()) synth.releaseNote(id);
+    sustained.clear();
+    latched.clear();
+  }
+  function cancel() {
+    for (const { id } of pressed.values()) synth.releaseNote(id);
+    pressed.clear();
+    active.clear();
+    clearHeld();
+  }
 
-  function play(pointer: number, note: number | null): void {
+  $effect(() => { if (!sustain) { for (const id of sustained) synth.releaseNote(id); sustained.clear(); } });
+  $effect(() => { latch; for (const id of latched.values()) synth.releaseNote(id); latched.clear(); });
+  $effect(() => { reset; cancel(); });
+  $effect(() => {
+    if (hidden) for (const pointer of active) stop(pointer, true);
+  });
+
+  onMount(() => {
+    const off = onFrame(() => {
+      if (hidden) return;
+      const notes = synth.host?.tel;
+      if (!notes) return;
+      const next = synth.telemetry().notes;
+      if (next.length !== sounding.size || next.some((n) => !sounding.has(n))) sounding = new Set(next);
+    });
+    const visibility = () => { if (document.hidden) cancel(); };
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', visibility);
+    const offPatch = synth.onPatch(cancel);
+    return () => { off(); offPatch(); cancel(); window.removeEventListener('blur', cancel); document.removeEventListener('visibilitychange', visibility); };
+  });
+
+  function stop(pointer: number, cancelled: boolean) {
     const was = pressed.get(pointer);
-    if (was === note) return;
-    if (was !== undefined) synth.noteOff(was);
-    if (note == null) pressed.delete(pointer);
-    else {
-      pressed.set(pointer, note);
-      synth.noteOn(note, 0.8);
+    active.delete(pointer);
+    if (!was) return;
+    pressed.delete(pointer);
+    if (cancelled) {
+      if (latched.get(was.note) === was.id) latched.delete(was.note);
+      synth.releaseNote(was.id);
+    } else if (latch === 'off') {
+      if (sustain) sustained.add(was.id);
+      else synth.releaseNote(was.id);
     }
+  }
+
+  function play(e: PointerEvent, note: number | null): void {
+    const pointer = e.pointerId;
+    const was = pressed.get(pointer);
+    if (was?.note === note) return;
+    if (was && latch === 'off') {
+      if (sustain) sustained.add(was.id);
+      else synth.releaseNote(was.id);
+    }
+    if (note === null) {
+      pressed.delete(pointer);
+      return;
+    }
+    if (latched.has(note)) {
+      if (latch === 'note' && e.type === 'pointerdown') {
+        synth.releaseNote(latched.get(note)!);
+        latched.delete(note);
+      }
+      return;
+    }
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const v = dynamic ? Math.max(0.08, Math.min(1, (e.clientY - box.top) / box.height)) : velocity;
+    const id = synth.noteOn(note, v);
+    pressed.set(pointer, { note, id });
+    if (latch !== 'off' && id) latched.set(note, id);
   }
 
   const noteAt = (e: PointerEvent): number | null => {
     const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-    const n = el?.dataset.note;
-    return n === undefined ? null : Number(n);
+    const key = el?.closest<HTMLElement>('[data-note]');
+    if (!key || !(e.currentTarget as HTMLElement).contains(key)) return null;
+    const n = Number(key.dataset.note);
+    return constrain && !scale?.has(n % 12) ? null : n;
   };
 </script>
 
@@ -59,20 +128,25 @@
   onpointerdown={(e) => {
     if (e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    play(e.pointerId, noteAt(e));
+    if (latch === 'chord' && !active.size) clearHeld();
+    active.add(e.pointerId);
+    play(e, noteAt(e));
     e.preventDefault();
   }}
   onpointermove={(e) => {
-    if (pressed.has(e.pointerId)) play(e.pointerId, noteAt(e));
+    if (active.has(e.pointerId)) play(e, noteAt(e));
   }}
-  onpointerup={(e) => play(e.pointerId, null)}
-  onpointercancel={(e) => play(e.pointerId, null)}
+  onpointerup={(e) => stop(e.pointerId, false)}
+  onpointercancel={(e) => stop(e.pointerId, true)}
+  onlostpointercapture={(e) => stop(e.pointerId, true)}
 >
   {#each keys.list as k (k.note)}
     <div
       class="key"
       class:black={k.black}
       class:on={sounding.has(k.note)}
+      class:in-scale={scale?.has(k.note % 12)}
+      class:out-scale={constrain && !scale?.has(k.note % 12)}
       data-note={k.note}
       style:left={`calc(${k.x} * 100% / var(--whites))`}
       aria-label={noteName(k.note)}
@@ -85,7 +159,7 @@
 <style>
   .keyboard {
     position: relative;
-    height: 72px;
+    height: var(--keyboard-height, 72px);
     user-select: none;
     touch-action: none;
     background: #000;
@@ -116,6 +190,8 @@
   .key.black.on {
     background: color-mix(in srgb, var(--accent) 75%, #000);
   }
+  .in-scale { box-shadow: inset 0 -4px var(--accent); }
+  .out-scale { opacity: 0.52; }
   .name {
     position: absolute;
     bottom: 3px;

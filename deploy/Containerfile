@@ -5,10 +5,9 @@
 #   docker build -f deploy/Containerfile .
 FROM nginxinc/nginx-unprivileged:stable-alpine
 
-LABEL org.opencontainers.image.title="birdsynth" \
-      org.opencontainers.image.description="A wavetable synthesizer in the browser (Rust/WebAssembly engine, Svelte UI) with an explainer layer, and its link service" \
-      org.opencontainers.image.source="https://github.com/davenull/birdsynth" \
-      org.opencontainers.image.url="https://birdsynth.abusing.technology" \
+LABEL org.opencontainers.image.title="Hummingbird Synth" \
+      org.opencontainers.image.description="A touch-first wavetable synthesizer with adaptive workspaces, built on birdsynth" \
+      org.opencontainers.image.source="https://github.com/brn-dev/hummingbird-synth" \
       org.opencontainers.image.licenses="BSD-3-Clause"
 
 USER root

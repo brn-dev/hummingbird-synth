@@ -94,6 +94,7 @@ export type ChainSink = (chain: number, refs: readonly FxRef[]) => void;
 export class FxRacks {
   readonly chains: FxRef[][] = Array.from({ length: CHAINS }, () => []);
   private readonly subs = new Set<() => void>();
+  private readonly removeSubs = new Set<(ref: FxRef) => void>();
   private sink: ChainSink | null = null;
 
   constructor(private readonly bank: ParamBank) {}
@@ -109,6 +110,11 @@ export class FxRacks {
   subscribe(fn: () => void): () => void {
     this.subs.add(fn);
     return () => this.subs.delete(fn);
+  }
+
+  onRemove(fn: (ref: FxRef) => void): () => void {
+    this.removeSubs.add(fn);
+    return () => this.removeSubs.delete(fn);
   }
 
   private changed(chain: number): void {
@@ -146,9 +152,11 @@ export class FxRacks {
 
   remove(chain: number, index: number): void {
     const [r] = this.chains[chain].splice(index, 1);
+    if (r) for (const fn of this.removeSubs) fn(r);
     if (r?.type === SPLITTER) {
       for (let b = 0; b < 3; b++) {
         const bc = bandChain(r.inst, b);
+        for (const ref of this.chains[bc]) for (const fn of this.removeSubs) fn(ref);
         this.chains[bc] = [];
         this.sink?.(bc, []);
       }
@@ -164,7 +172,14 @@ export class FxRacks {
     this.changed(chain);
   }
 
-  set(chain: number, refs: FxRef[]): void {
+  set(chain: number, refs: FxRef[], restoring = false): void {
+    if (!restoring) {
+      for (const before of this.chains[chain]) {
+        if (!refs.some((after) => after.type === before.type && after.inst === before.inst)) {
+          for (const fn of this.removeSubs) fn(before);
+        }
+      }
+    }
     this.chains[chain] = refs.slice(0, MAX_CHAIN);
     this.changed(chain);
   }
@@ -190,6 +205,6 @@ export class FxRacks {
       const id = PARAM_ID[k as ParamKey];
       if (id !== undefined) this.bank.set(id, v);
     }
-    s.chains.forEach((c, i) => i < CHAINS && this.set(i, c));
+    s.chains.forEach((c, i) => i < CHAINS && this.set(i, c, true));
   }
 }

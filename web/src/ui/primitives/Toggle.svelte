@@ -3,10 +3,13 @@
   import { getContext } from 'svelte';
   import { PARAMS, PARAM_ID, type ParamKey } from '../../gen/params';
   import type { ParamBank } from '../../state/bank';
+  import { adaptiveControls } from '../adaptive/instrument.svelte';
+  import { menu } from './menu.svelte';
 
   let { param, label, color = 'var(--accent)', power = false }: { param: ParamKey; label?: string; color?: string; power?: boolean } = $props();
 
   const bank = getContext<ParamBank>('bank');
+  const adaptive = adaptiveControls();
   const info = $derived(PARAMS[PARAM_ID[param]]);
   let on = $state(false);
   $effect(() => {
@@ -24,6 +27,11 @@
   aria-label={info.name}
   title={info.explain}
   data-explain={param}
+  data-param={param}
+  oncontextmenu={adaptive ? (e) => menu.show(e, [
+    { label: 'Toggle pin', action: () => adaptive.togglePin(param) },
+    { label: 'Reset to default', action: () => bank.set(info.id, info.def) },
+  ]) : undefined}
   onclick={() => bank.set(info.id, on ? 0 : 1)}
 >
   {#if power}<span class="led" aria-hidden="true"></span>{/if}{label ?? info.short}

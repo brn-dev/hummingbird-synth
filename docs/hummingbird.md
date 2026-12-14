@@ -1,0 +1,79 @@
+# Hummingbird Synth
+
+Hummingbird adapts birdsynth for sound design on narrow touchscreens and book-style foldables. The default Sound Design workspace opens Oscillator A, then adds a filter and an envelope as the viewport grows. The interface keeps a single synth instance while panels change.
+
+## Play and edit
+
+- Tap **Enable audio**, then play the on-screen keys. **Audition** starts a held note by default. Its adjacent selector offers a held chord, repeated note, chord progression or the selected clip. The keyboard's **•••** menu controls range, velocity, wheels, MIDI, scales and latch mode. **Panic** releases active notes.
+- Tap **Osc A**, **Osc B**, **Filter 1** or another module shortcut to change the active panel. Select a panel title to direct shortcuts to that panel. Use **Change** to replace a panel, the corner icon to expand it, or **Lock** to protect the second panel. The module and workspace strips scroll independently.
+- Drag a dial vertically to adjust it. Tap its value for exact entry. On desktop, use the wheel or arrow keys, hold Shift for precision, and double-click to reset. **Layout → Fine adjustment** also works with touch.
+- Tap a parameter's pin or use its context menu. Open **Quick Edit**, or choose **Performance**. **Edit pins** includes a searchable parameter picker and lets you order, name, size, group and color controls. A custom slider range affects gestures. The underlying parameter keeps its full range for numeric entry and patch loading.
+- Choose **Global** for a reusable board or **Patch** to associate pins with the current preset. Save a draft as a library preset to give it a durable identity. Save templates from **Edit pins**. Use **Export with pins** in the preset browser for a portable preset with patch pins and embedded wavetable assets. **Export** produces the standard birdsynth file.
+- Select a source in the **Modulation** dock, tap **Assign**, then touch a highlighted dial. Use the resulting inspector to adjust its depth or pin the depth to Quick Edit. Continue through other modules with the same source, then tap **Cancel**. The route indicator opens a destination or source inspector. Expand the dock to edit the curve, or use the Modulation workspace for the full matrix.
+- In the drawable LFO editor, use **Add**, **Move**, **Erase** and **Bend**. **Snap** uses sixteenths along time and eighths along the value axis. **Edit point numerically** edits position, value and segment curvature. Copy and paste curves between LFOs. The **Env** trigger mode plays the drawn curve once from its phase offset and holds the terminal value until the next trigger. Reverse holds the first point. Rate and BPM sync come from the engine's existing controls.
+- **Layout** edits the workspace for each viewport class. It includes panel ordering, placement and proportions, keyboard size and dock preferences. You can create, rename, duplicate, delete, reorder, reset, import and export workspaces. Outside the editor, panel order and proportions are protected while you play.
+
+## Build and serve
+
+```sh
+npm ci
+npm run build
+npm run preview
+```
+
+Use the pinned Rust toolchain from `rust-toolchain.toml` with its `wasm32-unknown-unknown` target. Node 26 is the most suitable version for running the entire upstream test suite. For an optimized build, put Binaryen's `wasm-opt` on PATH. You can also set `BINARYEN_WASM_OPT` to the absolute path of Binaryen's JavaScript CLI.
+
+The [GitHub Pages build](https://brn-dev.github.io/hummingbird-synth/) publishes on pushes to `main`. GitHub Actions provides the project path at build time. The Pages version supports Link across browser tabs. Cross-device Link requires the optional WebSocket relay in the self-hosted build.
+
+The local preview runs on localhost port 4173. Serve `dist/` over HTTPS for use from a phone, or build the nginx container with `docker compose up --build -d` after the npm build. The container serves the relay at `/sync`. If using a reverse proxy, forward WebSocket upgrades there.
+
+On Chrome for Android, install the production build from the browser menu. Give the first visit time to complete asset caching. Close all open tabs or app windows for the origin before launching offline or moving to a newly cached release. The service worker precaches a single version of the JavaScript, WASM, audio worklet, workers, fonts and other static assets. New releases wait for existing clients to close, so installing an update never reloads an active edit.
+
+## Architecture
+
+- `web/src/App.svelte` selects the adaptive instrument or Classic. Both mount against the same `Synth`, `ParamBank` and AudioWorklet. The worklet processes audio off the main thread. The existing worker still runs wavetable generation, processing and analysis.
+- `web/src/ui/adaptive/` owns workspaces, pins, touch routing and panel composition. Workspace and pin metadata are versioned separately from DSP data. Pins use generated stable parameter keys and subscribe to the same bank as module controls. Depth pins reference a source and destination, independent of the order of matrix slots. Effect pins record the patch and effect-slot revision, so deleting and adding another effect in the same slot does not redirect an old pin.
+- The shell uses viewport dimensions and aspect ratio to select layout preferences. Navigating panels does not create an audio context or reset patch, transport, LFO selection, or engine state. Resizing can hide a panel. Returning to that viewport class restores its arrangement.
+- `crates/engine/src/lfo.rs` adds terminal-point holding for normal drawn one-shot curves. The Rust/WASM protocol, generated parameter schema, AudioWorklet, and standard preset format retain upstream compatibility. Link, oversampling and the upstream CPU guard remain available.
+
+## Feature parity and known gaps
+
+| Area | Hummingbird status |
+|---|---|
+| Oscillators, sub/noise, filters, effects, advanced voice and tuning | Existing synthesizer modules are reachable through More, dedicated workspaces, or Classic. |
+| Modulation | Touch assignment, source and destination inspectors, matrix grouping and filters, depth pinning, drawn curve editing. Classic retains the original full matrix and drag targets. |
+| Performance | Multi-pointer keyboard with note ownership, touch cancellation, sustain, note and chord latch, scales, wheels, MIDI, macros, and a macro XY panel. |
+| Sequencing | Existing clip, arp, automation and MIDI tools plus touch modes, selection, zoom, velocity, copy, paste, duplicate and quantize. Looping uses the existing per-clip loop and clip length controls. |
+| Wavetables | Existing drawing, harmonics, formula, morph, import and export tools can run fullscreen or beside the oscillator. The optional 3D view is in the oscillator display. |
+| Presets | Library search, categories, tags, ratings, favorites, recently edited presets, preview, Save As, original portable format, and optional patch pins. |
+| Workspaces | Persistent layouts and explicit move and resize controls. There is no drag-based layout editor. Envelope and LFO panels share the active editor for their source family. |
+| Explain mode | Available in Classic. |
+
+Mobile Web MIDI, operating-system audio interruption and installation prompts depend on the browser and device. Benchmarks on the Windows development host cannot establish latency, thermals or audio continuity on a physical foldable.
+
+## Verification
+
+`npm run check` checks the shared Svelte and TypeScript code. `npm test` runs the Rust and upstream Vitest suites. `npm run test:mobile` runs the production Chromium checks using locally installed Chrome. Set `HB_BROWSER_CHANNEL=msedge` to use Edge or `HB_SHOTS` to save compact, expanded and desktop screenshots.
+
+The mobile suite checks all eight requested sizes from 320 × 640 through 1920 × 1080. It exercises pinning in both directions, cross-module modulation, simultaneous two-note touch and parameter editing, pointer cancellation, transport resizes with the same audio context and worklet, custom layout persistence, Classic switching, preset compatibility, custom WAV persistence, one-shot modulation and offline production use.
+
+| Check | Result on the Windows development host |
+|---|---|
+| Optimized production frontend and Link relay | Built successfully with Rust 1.98.1, Node 26.15.0 and Binaryen 132 |
+| Svelte and TypeScript | 0 errors and 0 warnings |
+| Workspace Rust suite | 177 passed |
+| Upstream Vitest suite on Node 26 | 104 passed and 3 performance thresholds exceeded |
+| Production Chromium suite | All checks passed across the eight viewports |
+| Compose configuration | Validated with `docker compose config --quiet` |
+
+The three timing cases exceeded their thresholds in both the upstream baseline at `461b1f1` and the optimized Hummingbird build. In these runs, the granular case used 13.0% and 14.2% of real time against a 12% target. The heavy patch used 28.3% and 30.3% against 20%. With full effects it used 33.0% and 36.0% against 30%. These measurements are from the same Windows host with Node 26 and Binaryen and do not estimate phone performance.
+
+## Physical-device checklist
+
+1. On a Galaxy Z Fold, open the HTTPS build on the cover screen. Enable audio, load a factory patch, assign LFO 1 to an oscillator warp and filter cutoff, and pin both controls.
+2. In Performance, hold two notes with one hand and turn a pinned control with the other. Test latch, sustain, panic, gesture cancellation, notification shade and app switching. Check for stuck notes.
+3. Loop a clip. Fold, unfold, rotate and switch to split screen. Listen for interruptions and confirm the transport, current patch, modulation source and saved panel placements. Record OS suspensions separately from viewport changes.
+4. On the unfolded screen, edit a wavetable or LFO beside its destination. Use a patch with all oscillators, unison, FM, filters and effects. Observe the CPU guard and listen for glitches for several minutes.
+5. Install from Chrome, exit every client, switch to airplane mode and launch the installed app. Load a factory preset and an imported WAV, save a new preset, then relaunch and check both.
+
+Chromium emulation is the extent of the device verification in this checkout.

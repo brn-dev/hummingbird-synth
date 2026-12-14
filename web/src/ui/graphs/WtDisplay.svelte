@@ -14,14 +14,17 @@
   import type { OscTable } from '../../state/tables';
   import { tools } from '../../tools/client';
   import { fitCanvas, onFrame } from '../frame';
+  import { adaptiveControls } from '../adaptive/instrument.svelte';
 
   let { osc, color }: { osc: number; color: string } = $props();
   const synth = getContext<Synth>('synth');
+  const adaptive = adaptiveControls();
   const letter = $derived('abc'[osc]);
   const id = (k: string) => PARAM_ID[`osc.${letter}.${k}` as ParamKey];
 
   let canvas = $state<HTMLCanvasElement>();
   let mode = $state<'3d' | '2d'>('3d');
+  $effect(() => { if (adaptive) mode = adaptive.wave; });
   let table = $state<OscTable | null>(null);
 
   const POINTS = 96;
@@ -56,9 +59,11 @@
     };
     const scratch = new Float32Array(CONST.frameLen);
 
-    const off = onFrame(() => {
+    let last = 0;
+    const off = onFrame((now) => {
       const c = canvas;
-      if (!c) return;
+      if (!c || (adaptive && now - last < 33)) return;
+      last = now;
       const g = c.getContext('2d');
       if (!g) return;
       const { w, h, dpr } = fitCanvas(c);
@@ -78,6 +83,14 @@
       drawnKey = key;
       stroke ||= getComputedStyle(c).getPropertyValue('--wt-color').trim() || '#4ea3ff';
       g.clearRect(0, 0, w, h);
+      if (adaptive) {
+        g.strokeStyle = 'rgba(177, 158, 247, .12)';
+        g.lineWidth = dpr;
+        g.beginPath();
+        for (let i = 1; i < 10; i++) { g.moveTo(i * w / 10, 0); g.lineTo(i * w / 10, h); }
+        for (let i = 1; i < 6; i++) { g.moveTo(0, i * h / 6); g.lineTo(w, i * h / 6); }
+        g.stroke();
+      }
       if (!t) {
         g.fillStyle = 'rgba(255,255,255,0.3)';
         g.font = `${11 * dpr}px Inter, sans-serif`;
@@ -140,6 +153,7 @@
               preview = p;
               previewKey = want;
             })
+            .catch(() => { previewKey = want; })
             .finally(() => (previewBusy = false));
         }
         g.strokeStyle = 'rgba(255,255,255,0.08)';
@@ -148,13 +162,31 @@
         g.moveTo(0, h / 2);
         g.lineTo(w, h / 2);
         g.stroke();
-        if (preview) {
+        const samples = preview ?? (adaptive ? frameAt(t, pos, scratch) : null);
+        if (samples) {
+          const stride = Math.max(1, Math.floor(samples.length / 256));
+          if (adaptive) {
+            const gradient = g.createLinearGradient(0, 0, 0, h);
+            gradient.addColorStop(0, stroke);
+            gradient.addColorStop(1, 'transparent');
+            g.save();
+            g.globalAlpha = 0.3;
+            g.fillStyle = gradient;
+            g.beginPath();
+            g.moveTo(0, h - 1);
+            for (let i = 0; i < samples.length; i += stride) {
+              g.lineTo(i / (samples.length - 1) * w, h / 2 - samples[i] * h * 0.42);
+            }
+            g.lineTo(w, h - 1);
+            g.fill();
+            g.restore();
+          }
           g.strokeStyle = stroke;
           g.lineWidth = 2 * dpr;
           g.beginPath();
-          for (let i = 0; i < preview.length; i++) {
-            const x = (i / (preview.length - 1)) * w;
-            const y = h / 2 - preview[i] * h * 0.42;
+          for (let i = 0; i < samples.length; i += stride) {
+            const x = (i / (samples.length - 1)) * w;
+            const y = h / 2 - samples[i] * h * 0.42;
             if (i) g.lineTo(x, y);
             else g.moveTo(x, y);
           }

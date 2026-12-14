@@ -1,6 +1,6 @@
-import '@fontsource/inter/400.css';
-import '@fontsource/inter/600.css';
-import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/jetbrains-mono/latin-400.css';
 import './styles/tokens.css';
 import './styles/app.css';
 
@@ -19,8 +19,18 @@ mount(App, {
   ]),
 });
 
-// Put back the sound from the last visit, and load the engine right away.
-// Most browsers keep audio suspended until the first click or key press;
-// the page shows a prompt until then.
-void synth.restoreSession();
-synth.start().catch(() => {});
+// Asset preparation can start before Web Audio has permission to run.
+void synth.restoreSession().then(() => Promise.all(
+  [0, 1, 2].map((osc) => synth.tables.osc[osc] ? null : synth.tables.loadFactory(osc, 'Saw')),
+)).catch(console.error);
+
+function enableAudio() {
+  if (synth.status === 'idle') void synth.start().catch(() => {});
+}
+window.addEventListener('pointerdown', enableAudio, true);
+window.addEventListener('keydown', enableAudio, true);
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  // The current page may be the first visit. A subsequent launch will be controlled.
+  void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch((error) => console.warn('Offline cache:', error));
+}
