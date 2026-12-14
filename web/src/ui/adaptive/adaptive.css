@@ -93,6 +93,20 @@
 .audio-status[data-status='error'] i { background: var(--clip); }
 .hb-meter { display: grid; gap: 3px; }
 .hb-meter span { font: 9px var(--font-num); color: var(--text-dim); }
+.hb-audio-load {
+  display: inline-flex; align-items: center; justify-self: start; gap: 4px; white-space: nowrap;
+  padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px;
+  color: var(--text-dim); font: 11px var(--font-num);
+}
+.hb-audio-load[data-warning] {
+  color: var(--macro);
+  border-color: color-mix(in srgb, var(--macro) 62%, var(--line));
+  background: color-mix(in srgb, var(--macro) 14%, var(--panel));
+}
+.hb-audio-load i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.hb-audio-announcement {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
 .hb-meter b { font-weight: 400; color: var(--text-faint); margin-left: 4px; }
 .hb .hb-master .knob { padding: 0; min-height: 32px; }
 .hb-navigation, .hb-tools { display: flex; align-items: center; gap: 7px; padding: 4px 6px; }

@@ -1,7 +1,7 @@
 import { migrate, type Patch } from '../state/patch';
 import { CLIP_NOTES, emptyClip, type Clip, type ClipNote } from '../state/seq';
 
-export const MAX_TRACKS = 4;
+export const MAX_TRACKS = 8;
 export const MAX_BARS = 32;
 export const MAX_CLIP_BARS = 8;
 export const BEATS_PER_BAR = 4;

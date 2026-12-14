@@ -325,8 +325,7 @@ export class Synth implements MidiSink {
   private checkLoad(): void {
     const h = this.host;
     if (!h || h.ctx.state !== 'running') return;
-    const stats = (h.ctx as unknown as { playbackStats?: { underrunEvents?: number } }).playbackStats;
-    const n = stats?.underrunEvents ?? 0;
+    const n = h.underrunEvents ?? 0;
     const underran = this.underruns !== null && n > this.underruns;
     this.underruns = n;
     // the first seconds include the warm-up render and the context starting

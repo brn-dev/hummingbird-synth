@@ -183,7 +183,7 @@
           aria-pressed={!linked && $timeline.launchBar === at} disabled={linked || at >= endBar} onclick={() => timeline.setLaunchBar(at)}>{at + 1}</button>
       {/each}
       {#each $timeline.project.tracks as entry, index (entry.id)}
-        <button class="track" style:--track-color={tones[index]} aria-pressed={track.id === entry.id} onclick={() => choose(entry)}
+        <button class="track" style:--track-color={tones[index % tones.length]} aria-pressed={track.id === entry.id} onclick={() => choose(entry)}
           aria-label={`Select ${entry.name}`}>
           <strong>{entry.name}</strong>
           <small>{entry.mute ? 'Muted' : entry.sound.name}</small>

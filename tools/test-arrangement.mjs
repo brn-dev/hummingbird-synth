@@ -5,6 +5,10 @@ import { chromium } from 'playwright';
 import { preview } from 'vite';
 import { TEL, TEL_COUNT } from '../web/src/gen/protocol.ts';
 
+// Float offsets in the worklet telemetry block (web/src/audio/block.ts).
+const cpuAt = 4;
+const telemetryAt = 8;
+
 const base = process.env.HB_BASE_PATH ?? '/';
 const server = process.env.HB_SITE ? null : await preview({ base, preview: { host: '127.0.0.1', port: 0 } });
 const url = process.env.HB_SITE ?? `http://127.0.0.1:${server.httpServer.address().port}${base}`;
@@ -12,17 +16,24 @@ let browser;
 try {
   browser = await chromium.launch({ channel: 'chrome' });
   const context = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
-  await context.addInitScript(({ notesAt, levelsAt, voicesAt, count }) => {
+  await context.addInitScript(({ notesAt, levelsAt, voicesAt, cpuAt, count }) => {
     const Worklet = window.AudioWorkletNode;
     window.trackNodes = [];
+    window.testUnderrunEvents = 0;
+    Object.defineProperty(AudioContext.prototype, 'playbackStats', {
+      configurable: true,
+      get: () => ({ underrunEvents: window.testUnderrunEvents }),
+    });
     window.AudioWorkletNode = class extends Worklet {
       constructor(ctx, ...args) {
         super(ctx, ...args);
+        const primary = window.trackNodes.length === 0;
         const info = { ctx, notes: {}, voices: 0 };
         window.trackNodes.push(info);
         this.port.addEventListener('message', ({ data }) => {
           if (!(data instanceof ArrayBuffer) || !data.byteLength) return;
           const block = new Float32Array(data);
+          if (window.testTrackCpu !== undefined) block[cpuAt] = primary ? 3 : window.testTrackCpu;
           info.voices = block[voicesAt];
           const frame = new Float64Array(data, 0, 1)[0];
           for (let i = 0; i < count; i++) {
@@ -32,14 +43,17 @@ try {
         });
       }
     };
-  }, { notesAt: 8 + TEL.voiceNote, levelsAt: 8 + TEL.voiceLevel, voicesAt: 8 + TEL.voicesActive, count: TEL_COUNT.voiceNote });
+  }, {
+    notesAt: telemetryAt + TEL.voiceNote, levelsAt: telemetryAt + TEL.voiceLevel,
+    voicesAt: telemetryAt + TEL.voicesActive, cpuAt, count: TEL_COUNT.voiceNote,
+  });
   const p = await context.newPage();
   p.setDefaultTimeout(12000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.stack));
   const button = (name) => p.getByRole('button', { name, exact: true });
   const open = async () => {
-    await button('Playback').tap();
+    if (!await button('Arrangement').isVisible()) await button('Playback').tap();
     await button('Arrangement').tap();
     await p.getByRole('region', { name: 'Arrangement', exact: true }).waitFor();
   };
@@ -110,6 +124,13 @@ try {
   assert.equal(await button('Select Pads').count(), 0);
   await button('Undo').tap();
   await button('Select Pads').waitFor();
+  for (let i = 4; i <= 8; i++) {
+    await button('Add track').tap();
+    await button(`Select Synth ${i}`).waitFor();
+  }
+  assert.equal(await button('Add track').isDisabled(), true);
+  const extraNotes = [['Pads', 61], ['Synth 4', 62], ['Synth 5', 63], ['Synth 6', 64], ['Synth 7', 65], ['Synth 8', 66]];
+  for (const [track, key] of extraNotes) await addNote(track, key);
   await button('Exit full screen').tap();
   await p.evaluate(() => navigator.serviceWorker.ready);
   await p.reload();
@@ -120,12 +141,34 @@ try {
   await button('Synth 1, Clip 1, bar 3').waitFor();
   await button('Synth 2, Clip 1, bar 1').waitFor();
   await button('Select Pads').waitFor();
+  await button('Synth 8, Clip 1, bar 1').waitFor();
+  assert.equal(await button('Add track').isDisabled(), true);
   await button('Play arrangement').tap();
-  await p.waitForFunction(() => window.trackNodes.some((node) => node.notes[67] !== undefined));
+  const notes = [60, 67, ...extraNotes.map(([, key]) => key)];
+  await p.waitForFunction((keys) => {
+    const sources = keys.map((key) => window.trackNodes.find((node) => node.notes[key] !== undefined));
+    if (sources.some((node) => !node)) return false;
+    const frames = keys.map((key, index) => sources[index].notes[key]);
+    return new Set(sources).size === keys.length && sources.every((node) => node.ctx === sources[0].ctx)
+      && Math.max(...frames) - Math.min(...frames) <= 1024;
+  }, notes);
+  const meter = p.getByRole('meter', { name: 'Arrangement audio load' });
+  await p.evaluate(() => { window.testTrackCpu = 12; });
+  await meter.and(p.locator('[data-warning="high"]')).waitFor();
+  await p.waitForFunction(() => document.querySelector('.hb-audio-load')?.getAttribute('aria-valuenow') === '99');
   await button('Exit full screen').tap();
   assert.equal(await p.evaluate(() => window.__synth.synth.playing), true);
+  await meter.and(p.locator('[data-warning="high"]')).waitFor();
+  await open();
+  await p.evaluate(() => { window.testTrackCpu = 1; });
+  await meter.and(p.locator(':not([data-warning])')).waitFor();
+  assert.equal(await meter.getAttribute('aria-valuenow'), '11');
+  await p.evaluate(() => { window.testUnderrunEvents++; });
+  await meter.and(p.locator('[data-warning="dropout"]')).waitFor();
+  await button('Stop arrangement').tap();
+  await meter.waitFor({ state: 'hidden' });
   assert.deepEqual(errors, []);
-  console.log('PASS phone and foldable timeline editing, move, duplicate, mute, undo and offline persistence');
+  console.log('PASS phone and foldable editing, eight synchronized tracks after offline reload, and aggregate load and dropout warnings');
 } finally {
   await browser?.close();
   await server?.close();

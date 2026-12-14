@@ -280,6 +280,21 @@
   }
 </script>
 
+{#snippet projectLoad()}
+  {#if $project.audioLoad}
+    {@const load = $project.audioLoad}
+    {@const warning = load.warning === 'dropout' ? 'Audio dropout detected' : load.warning === 'high' ? 'Audio CPU high' : ''}
+    <span class="hb-audio-load" data-warning={load.warning ?? undefined}
+      role="meter" aria-label="Arrangement audio load" aria-valuemin={0} aria-valuemax={100}
+      aria-valuenow={Math.min(100, load.percent)}
+      aria-valuetext={warning ? `${load.percent}% • ${warning}` : `${load.percent}%`}
+      title={`${load.percent}% of the real-time audio processing budget${warning ? ` • ${warning}` : ''}`}>
+      {#if warning}<i aria-hidden="true"></i>{/if}
+      {load.warning === 'dropout' ? 'Dropout' : `CPU ${load.percent}%`}
+    </span>
+  {/if}
+{/snippet}
+
 {#snippet screenActions(title: string, expand: () => void)}
   {#if fullScreen}
     <button aria-expanded={showKeys} onclick={toggleMobileKeys}>Keys</button>
@@ -293,6 +308,10 @@
 {/snippet}
 
 <div class="hb" class:mobile-fullscreen={fullScreen} data-layout={layout}>
+  <div class="hb-audio-announcement" role="status">
+    {#if $project.audioLoad?.warning === 'dropout'}Audio dropout detected
+    {:else if $project.audioLoad?.warning === 'high'}Arrangement audio CPU is high{/if}
+  </div>
   <header class="hb-header" hidden={fullScreen}>
     <div class="hb-brand">
       <img src={`${import.meta.env.BASE_URL}hummingbird.svg`} alt="" width="34" height="34" />
@@ -305,7 +324,11 @@
         <i></i><span>{audioCaption}</span>
       </button>
       {#if !handheld}
-        <div class="hb-meter"><Meter {synth} /><span title="Active voices and engine CPU load">{voices} VOX <b>{cpu.toFixed(1)}% CPU</b></span></div>
+        <div class="hb-meter">
+          <Meter {synth} />
+          {#if $project.audioLoad}{@render projectLoad()}
+          {:else}<span title="Active voices and engine CPU load">{voices} VOX <b>{cpu.toFixed(1)}% CPU</b></span>{/if}
+        </div>
         <div class="hb-master"><Knob param="master.volume" label="Output" size={27} inline pinAction={false} /></div>
       {/if}
     </div>
@@ -364,6 +387,7 @@
           <div class="hb-panelbar">
             <h2 class="hb-focus-title">Sample editor</h2>
             <div class="hb-panelactions">
+              {#if $project.audioLoad?.warning}{@render projectLoad()}{/if}
               <TouchEdit />
               {@render screenActions('Sample editor', enterFullScreen)}
             </div>
@@ -379,6 +403,7 @@
           <div class="hb-panelbar">
             <h2 class="hb-focus-title">{selectedSource}</h2>
             <div class="hb-panelactions">
+              {#if handheld && $project.audioLoad?.warning}{@render projectLoad()}{/if}
               <TouchEdit />
               {#if handheld}{@render screenActions(selectedSource, enterFullScreen)}
               {:else}<button onclick={() => focusMod = false}>Close editor</button>{/if}
@@ -409,6 +434,9 @@
                   title="Use this panel for module shortcuts" onclick={() => target = i}><i></i>{PANELS[id]}</button>
               {/if}
               <div class="hb-panelactions">
+                {#if handheld && (id === 'arrangement' || (i === 0 && !inProject && $project.audioLoad?.warning))}
+                  {@render projectLoad()}
+                {/if}
                 <TouchEdit />
                 {#if !focusPanel && !editorAdjacent && !handheld}
                   <select title="Replace panel" aria-label={`Panel ${i + 1} module`} value="" disabled={i > 0 && arrangement.locked} onchange={(e) => {

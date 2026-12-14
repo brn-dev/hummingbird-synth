@@ -118,7 +118,7 @@ class WtProcessor extends AudioWorkletProcessor {
   private dropped = 0;
   private traps = 0;
 
-  // CPU load: summed Date.now() deltas (millisecond ticks) over about a second
+  // CPU load: summed worklet processing time over a quarter of a second.
   private cpuMs = 0;
   private cpuFrames = 0;
   private cpuPct = 0;
@@ -357,6 +357,7 @@ class WtProcessor extends AudioWorkletProcessor {
       R.fill(0);
       return true;
     }
+    const t0 = Date.now();
     const n = L.length;
     const grew = !this.resizable && this.mem.buffer !== this.buf;
     if (grew) this.buf = this.mem.buffer; // memory grew and detached the old views
@@ -367,7 +368,6 @@ class WtProcessor extends AudioWorkletProcessor {
     if (this.uploads.length) this.pumpUploads();
     this.applyPending();
     try {
-      const t0 = Date.now();
       this.ex.wt_render(n, currentFrame);
       L.set(this.outL);
       if (R !== L) R.set(this.outR);
@@ -396,13 +396,13 @@ class WtProcessor extends AudioWorkletProcessor {
         this.tel[TEL.peakL] = l;
         this.tel[TEL.peakR] = r;
       }
-      this.cpuMs += Date.now() - t0;
       this.collect(n);
     } catch (e) {
       L.fill(0);
       R.fill(0);
       this.recover(e);
     }
+    this.cpuMs += Math.max(0, Date.now() - t0);
     this.cpuFrames += n;
     // a quarter-second window: the CPU guard reacts within about half a second
     if (this.cpuFrames >= sampleRate / 4) {

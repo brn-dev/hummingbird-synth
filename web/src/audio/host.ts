@@ -48,6 +48,12 @@ export class EngineHost {
   /** Frame just past the newest block. */
   frame = 0;
 
+  /** Shared output underruns, when the browser exposes playback statistics. */
+  get underrunEvents(): number | null {
+    const ctx = this.ctx as AudioContext & { playbackStats?: { underrunEvents: number } };
+    return ctx.playbackStats?.underrunEvents ?? null;
+  }
+
   private readonly w = new CmdWriter(1 << 16);
   private flushQueued = false;
   private readonly ready: Promise<void>;

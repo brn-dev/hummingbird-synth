@@ -1,4 +1,5 @@
 import { EngineHost } from '../audio/host';
+import { GUARD_SEVERE } from '../audio/guard';
 import type { ClockAnchor } from '../audio/block';
 import { PARAMS, PARAM_ID, type ParamKey } from '../gen/params';
 import { TEL } from '../gen/protocol';
@@ -10,6 +11,7 @@ import { BEATS_PER_BAR, MAX_TRACKS, PROJECT_STORAGE_KEY, canPlace, firstSpace, i
   projectSnapshot, readProject, trackNoteCount, writeProject, type Instrument, type Placement, type Project, type Track } from './project';
 
 const BPM = PARAMS[PARAM_ID['global.bpm']];
+const LOAD_WARNING_SECONDS = 2;
 const setting = (synth: Synth, key: ParamKey, value: number) => synth.setParam(key, toNorm(PARAMS[PARAM_ID[key]], value));
 
 interface TrackEngine {
@@ -30,6 +32,7 @@ interface View {
   monitor: Synth | null;
   launchBar: number;
   storageConflict: boolean;
+  audioLoad: { percent: number; warning: 'high' | 'dropout' | null } | null;
 }
 
 /** Project tracks use their own engine nodes, stepping against the primary synth's audio clock. */
@@ -48,6 +51,11 @@ export class Timeline {
   private ctx: AudioContext | null = null;
   private bus: WaveShaperNode | null = null;
   private clock: EngineHost | null = null;
+  private audioLoad: View['audioLoad'] = null;
+  private nextLoadFrame = 0;
+  private highLoadUntil = 0;
+  private dropoutUntil = 0;
+  private underruns: number | null = null;
   private readonly runtimes = new Map<string, TrackEngine>();
   private readonly listeners = new Set<(value: View) => void>();
   private readonly soundRequests = new Map<string, number>();
@@ -77,7 +85,7 @@ export class Timeline {
 
   private view(): View {
     return { project: this.project, status: this.status, canUndo: this.history.length > 0, message: this.message,
-      monitor: this.monitor, launchBar: this.launchBar, storageConflict: this.storageConflict };
+      monitor: this.monitor, launchBar: this.launchBar, storageConflict: this.storageConflict, audioLoad: this.audioLoad };
   }
 
   private publish(): void {
@@ -589,6 +597,7 @@ export class Timeline {
         if (engine?.loaded) this.install(track, engine);
       }
       this.clock = root;
+      this.underruns = root.underrunEvents;
       this.status = 'playing';
       this.startDeadline = root.frame + root.ctx.sampleRate * 3;
       this.renderedBpm = toPlain(BPM, this.primary.bank.get(BPM.id));
@@ -639,7 +648,30 @@ export class Timeline {
     else if (this.status === 'playing' && !this.project.loop && root.tel[TEL.beat] >= lastBar(this.project) * BEATS_PER_BAR) this.stop();
     else if (this.status === 'stopping' && root.frame > this.startDeadline && plan.playing) {
       this.localAnchor(false, root.tel[TEL.beat]);
+    } else if (this.status === 'playing' && root.tel[TEL.playing] >= 0.5) {
+      this.sampleAudioLoad(root);
     }
+  }
+
+  private sampleAudioLoad(root: EngineHost): void {
+    const { frame, ctx } = root;
+    if (frame < this.nextLoadFrame || ctx.state !== 'running') return;
+    this.nextLoadFrame = frame + ctx.sampleRate / 4;
+
+    // These worklets render on the same context. The primary also mixes the drums.
+    let cpu = root.cpuPct;
+    for (const { synth } of this.runtimes.values()) cpu += synth.host?.cpuPct ?? 0;
+    const holdUntil = frame + ctx.sampleRate * LOAD_WARNING_SECONDS;
+    if (cpu >= GUARD_SEVERE) this.highLoadUntil = holdUntil;
+    const underruns = root.underrunEvents;
+    if (underruns !== null && this.underruns !== null && underruns > this.underruns) this.dropoutUntil = holdUntil;
+    this.underruns = underruns;
+
+    const warning = frame < this.dropoutUntil ? 'dropout' : frame < this.highLoadUntil ? 'high' : null;
+    const percent = Math.round(cpu);
+    if (this.audioLoad?.percent === percent && this.audioLoad.warning === warning) return;
+    this.audioLoad = { percent, warning };
+    this.publish();
   }
 
   private localAnchor(playing: boolean, beat: number): void {
@@ -675,6 +707,9 @@ export class Timeline {
     this.offOwner = undefined;
     if (this.clock) this.primary.suppressClipPlayback(false);
     this.clock = null;
+    this.audioLoad = null;
+    this.nextLoadFrame = this.highLoadUntil = this.dropoutUntil = 0;
+    this.underruns = null;
     this.planned = null;
     this.awaitingLinkStart = false;
     this.tempos.length = 0;
