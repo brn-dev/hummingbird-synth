@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Run against npm run build output. Set HB_SHOTS to save the three main layouts.
+// Run against the local build or point HB_SITE at a deployed build. Set HB_SHOTS to save the main layouts.
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -7,9 +7,8 @@ import { chromium } from 'playwright';
 import { preview } from 'vite';
 
 const base = process.env.HB_BASE_PATH ?? '/';
-const server = await preview({ base, preview: { host: '127.0.0.1', port: 0 } });
-const address = server.httpServer.address();
-const url = `http://127.0.0.1:${address.port}${base}`;
+const server = process.env.HB_SITE ? null : await preview({ base, preview: { host: '127.0.0.1', port: 0 } });
+const url = process.env.HB_SITE ?? `http://127.0.0.1:${server.httpServer.address().port}${base}`;
 let browser;
 const pageErrors = [];
 const shotDir = process.env.HB_SHOTS;
@@ -148,6 +147,56 @@ try {
     await foldPage.keyboard.press('Escape');
     await workspaceMenu(foldPage).waitFor({ state: 'hidden' });
     assert.equal(await button(foldPage, 'Workspace').evaluate((element) => element === document.activeElement), true);
+
+    const oscillator = foldPage.getByRole('region', { name: 'Oscillator A panel', exact: true });
+    await oscillator.locator('input[accept=".wav,audio/wav"]').setInputFiles({
+      name: 'drawing-preview.wav', mimeType: 'audio/wav', buffer: wavetable(),
+    });
+    await foldPage.waitForFunction(() => window.__synth.synth.tables.osc[0]?.name === 'drawing-preview');
+    await foldPage.evaluate(() => {
+      window.__synth.setPlain('osc.a.warp1_mode', 47); // Hard Clip: the edited trace should reach full scale in 2D.
+      window.__synth.setPlain('osc.a.warp1_amount', 1);
+    });
+    await oscillator.getByRole('button', { name: "Edit Osc A's wavetable", exact: true }).tap();
+    const editor = foldPage.getByRole('region', { name: 'Wavetable editor panel', exact: true });
+    await button(editor, 'Edit graph').tap();
+    const frame = editor.locator('canvas.frame-view');
+    await frame.scrollIntoViewIfNeeded();
+    const touchDraw = await foldable.newCDPSession(foldPage);
+    const drawStroke = async (y) => {
+      const box = await frame.boundingBox();
+      const point = (fraction) => ({ x: box.x + box.width * fraction, y: box.y + box.height * y });
+      await touchDraw.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(0.15)] });
+      for (const x of [0.35, 0.55, 0.75, 0.85]) {
+        await touchDraw.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(x)] });
+      }
+      await touchDraw.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const verifyWave = (mode, expectedY) => foldPage.waitForFunction(({ mode, expectedY }) => {
+      const display = document.querySelector(`button[aria-label^="Osc A wavetable display (${mode})"] canvas`);
+      if (!display) return false;
+      const x = Math.round(display.width * (mode === '2d' ? 0.5 : 0.39));
+      const y = Math.round(display.height * (expectedY - 0.035));
+      const pixels = display.getContext('2d').getImageData(x, y, 1, Math.ceil(display.height * 0.07)).data;
+      // The teal trace is opaque. The grid, stacked background waves and fill are translucent.
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 1] - pixels[i] > 45 && pixels[i + 3] > 230) return true;
+      }
+      return false;
+    }, { mode, expectedY });
+    await verifyWave('2d', 0.5);
+    await drawStroke(0.25);
+    await foldPage.waitForFunction(() => window.__synth.synth.tables.osc[0].frames[1024] > 0.45);
+    await verifyWave('2d', 0.08);
+    await oscillator.getByRole('button', { name: /^Osc A wavetable display/ }).click();
+    await verifyWave('3d', 0.62);
+    await drawStroke(0.75);
+    await foldPage.waitForFunction(() => window.__synth.synth.tables.osc[0].frames[1024] < -0.45);
+    await verifyWave('3d', 0.82);
+    await button(editor, 'Done').click();
+    await frame.waitFor({ state: 'detached' });
+    await verifyWave('3d', 0.82);
+    console.log('PASS oscillator 2D and 3D redraw after touch drawing a wavetable and closing its editor');
     await foldable.close();
     console.log('PASS workspace reselection, default-panel recovery, and direct arrangement and drum links');
 
@@ -469,16 +518,15 @@ try {
     await dispatch('touchEnd', []);
     await p.waitForFunction((key) => window.__synth.synth.clips.clips[0].notes[0]?.key === key + 3, originalNote.key);
     assert.equal(await p.evaluate(() => window.__synth.synth.clips.clips[0].notes[0].length), originalNote.length);
-    // Chromium suppresses a tap delivered within the drag's gesture debounce window.
-    await p.waitForTimeout(300);
-    await button(p, 'Exit full screen').tap();
-    await button(p, 'Playback').tap();
+    // Use clicks for the transport setup after the synthetic touch drag.
+    await button(p, 'Exit full screen').click();
+    await button(p, 'Playback').click();
     await p.getByLabel('Audition mode').selectOption({ label: 'Selected clip' });
     await button(p, 'Audition').click();
     await p.waitForFunction(() => window.__synth.synth.previewing);
     assert.equal(await p.evaluate(() => window.__synth.getPlain('clip.enable')), 0);
     await button(p, 'Stop audition').click();
-    await button(p, 'Playback').tap();
+    await button(p, 'Playback').click();
     await button(p, 'Erase').click();
     const noteCenter = await roll.evaluate((canvas) => {
       const { length, notes: [note] } = window.__synth.synth.clips.clips[0];
@@ -666,5 +714,5 @@ try {
   assert.deepEqual(pageErrors, []);
 } finally {
   await browser?.close();
-  await server.close();
+  await server?.close();
 }

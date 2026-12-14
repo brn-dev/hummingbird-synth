@@ -25,23 +25,24 @@
   let canvas = $state<HTMLCanvasElement>();
   let mode = $state<'3d' | '2d'>('3d');
   $effect(() => { if (adaptive) mode = adaptive.wave; });
-  let table = $state<OscTable | null>(null);
 
   const POINTS = 96;
   const MAX_SHOWN = 40;
 
   onMount(() => {
-    table = synth.tables.osc[osc];
+    let table = synth.tables.osc[osc];
+    // Frame edits reuse the table object and can leave its source and count unchanged.
+    let tableVersion = 0;
+    let layer: HTMLCanvasElement | null = null;
     const offTables = synth.tables.onChange((o, t) => {
       if (o === osc) {
         table = t;
+        tableVersion++;
         layer = null;
       }
     });
-    let layer: HTMLCanvasElement | null = null;
     let drawnKey = '';
-    let preview: Float32Array | null = null;
-    let previewKey = '';
+    let preview: { version: number; key: string; samples: Float32Array | null } | null = null;
     let previewBusy = false;
     let remapVer = 0;
     const offRemap = synth.remap.subscribe((o) => o === osc && remapVer++);
@@ -78,7 +79,25 @@
         toPlain(PARAMS[id('warp2_mode')], bank.get(id('warp2_mode'))),
         toPlain(PARAMS[id('warp2_amount')], bank.get(id('warp2_amount'))),
       ];
-      const key = `${mode}|${w}|${h}|${pos.toFixed(4)}|${t?.source}|${t?.count}|${warps.join(',')}|${preview ? previewKey : ''}`;
+      const currentPreview = preview?.version === tableVersion ? preview : null;
+      if (t && mode === '2d') {
+        const want = `${pos.toFixed(3)}|${warps.join(',')}|${remapVer}`;
+        // Check before the redraw guard so a queued edit is picked up as soon as the worker is free.
+        if (want !== currentPreview?.key && !previewBusy) {
+          previewBusy = true;
+          const requestedVersion = tableVersion;
+          const frame = frameAt(t, pos, new Float32Array(CONST.frameLen));
+          const remap = synth.remap.lut(osc).slice();
+          tools()
+            .call({ op: 'preview', frame, w1: [warps[0], warps[1]], w2: [warps[2], warps[3]], points: 256, remap }, [frame.buffer, remap.buffer])
+            .catch(() => null)
+            .then((samples) => {
+              if (requestedVersion === tableVersion) preview = { version: requestedVersion, key: want, samples };
+            })
+            .finally(() => (previewBusy = false));
+        }
+      }
+      const key = `${mode}|${w}|${h}|${pos.toFixed(4)}|${tableVersion}|${warps.join(',')}|${currentPreview?.key ?? ''}`;
       if (key === drawnKey) return;
       drawnKey = key;
       stroke ||= getComputedStyle(c).getPropertyValue('--wt-color').trim() || '#4ea3ff';
@@ -141,57 +160,41 @@
         }
         g.stroke();
       } else {
-        // 2D: the current frame through the warps (computed by the tools worker)
-        const want = `${t.source}|${t.count}|${pos.toFixed(3)}|${warps.join(',')}|${remapVer}`;
-        if (want !== previewKey && !previewBusy) {
-          previewBusy = true;
-          const frame = frameAt(t, pos, new Float32Array(CONST.frameLen));
-          const remap = synth.remap.lut(osc).slice();
-          tools()
-            .call({ op: 'preview', frame, w1: [warps[0], warps[1]], w2: [warps[2], warps[3]], points: 256, remap }, [frame.buffer, remap.buffer])
-            .then((p) => {
-              preview = p;
-              previewKey = want;
-            })
-            .catch(() => { previewKey = want; })
-            .finally(() => (previewBusy = false));
-        }
         g.strokeStyle = 'rgba(255,255,255,0.08)';
         g.lineWidth = dpr;
         g.beginPath();
         g.moveTo(0, h / 2);
         g.lineTo(w, h / 2);
         g.stroke();
-        const samples = preview ?? (adaptive ? frameAt(t, pos, scratch) : null);
-        if (samples) {
-          const stride = Math.max(1, Math.floor(samples.length / 256));
-          if (adaptive) {
-            const gradient = g.createLinearGradient(0, 0, 0, h);
-            gradient.addColorStop(0, stroke);
-            gradient.addColorStop(1, 'transparent');
-            g.save();
-            g.globalAlpha = 0.3;
-            g.fillStyle = gradient;
-            g.beginPath();
-            g.moveTo(0, h - 1);
-            for (let i = 0; i < samples.length; i += stride) {
-              g.lineTo(i / (samples.length - 1) * w, h / 2 - samples[i] * h * 0.42);
-            }
-            g.lineTo(w, h - 1);
-            g.fill();
-            g.restore();
-          }
-          g.strokeStyle = stroke;
-          g.lineWidth = 2 * dpr;
+        // Use the new raw frame while its warped preview is being computed.
+        const samples = currentPreview?.samples ?? frameAt(t, pos, scratch);
+        const stride = Math.max(1, Math.floor(samples.length / 256));
+        if (adaptive) {
+          const gradient = g.createLinearGradient(0, 0, 0, h);
+          gradient.addColorStop(0, stroke);
+          gradient.addColorStop(1, 'transparent');
+          g.save();
+          g.globalAlpha = 0.3;
+          g.fillStyle = gradient;
           g.beginPath();
+          g.moveTo(0, h - 1);
           for (let i = 0; i < samples.length; i += stride) {
-            const x = (i / (samples.length - 1)) * w;
-            const y = h / 2 - samples[i] * h * 0.42;
-            if (i) g.lineTo(x, y);
-            else g.moveTo(x, y);
+            g.lineTo(i / (samples.length - 1) * w, h / 2 - samples[i] * h * 0.42);
           }
-          g.stroke();
+          g.lineTo(w, h - 1);
+          g.fill();
+          g.restore();
         }
+        g.strokeStyle = stroke;
+        g.lineWidth = 2 * dpr;
+        g.beginPath();
+        for (let i = 0; i < samples.length; i += stride) {
+          const x = (i / (samples.length - 1)) * w;
+          const y = h / 2 - samples[i] * h * 0.42;
+          if (i) g.lineTo(x, y);
+          else g.moveTo(x, y);
+        }
+        g.stroke();
       }
       g.fillStyle = 'rgba(230,233,238,0.55)';
       g.font = `${10 * dpr}px "JetBrains Mono", monospace`;
