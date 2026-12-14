@@ -54,14 +54,26 @@
   let focusPanel = $state<PanelId | null>(null);
   let focusMod = $state(false);
   let selectedOsc = $state(0);
+  let mobileDock = $state(false);
+  let playControls = $state(false);
   let matrixCount = $state(synth.matrix.used);
   let rows = $state<number | null>(null);
   const layout = $derived<Layout>(width < 620 ? 'compact' : width >= 1060 && width / height >= 1.28 ? 'desktop' : 'expanded');
+  const handheld = $derived(layout !== 'desktop');
+  const audioLabel = $derived(audio === 'running' ? 'Audio on' : audio === 'starting' ? 'Starting' : audio === 'error' ? 'Retry audio' : 'Enable audio');
+  const audioCaption = $derived(handheld
+    ? audio === 'running' ? 'Audio' : audio === 'starting' ? '…' : audio === 'error' ? 'Retry' : 'Start'
+    : audioLabel);
   const current = $derived(ui.workspace);
   const arrangement = $derived(current.layouts[layout]);
-  const editorAdjacent = $derived(editorView.osc !== null && layout !== 'compact' && focusPanel !== 'wavetable' && !arrangement.panels.includes('wavetable'));
+  const canSplit = $derived(layout === 'expanded' && arrangement.panels.length > 1);
+  const split = $derived(canSplit && !!current.mobileSplit);
+  const showKeys = $derived(current.keyboard !== 'hidden' && (!handheld || (current.mobileKeys ?? current.id === 'performance')));
+  const showDock = $derived(!handheld || mobileDock || ui.assigning || !!ui.inspector);
+  const editorAdjacent = $derived(editorView.osc !== null && (!handheld || split) && focusPanel !== 'wavetable' && !arrangement.panels.includes('wavetable'));
   const visible = $derived(focusPanel ? [focusPanel] : editorAdjacent ? [oscPanel(editorView.osc ?? selectedOsc), 'wavetable'] as PanelId[] :
-    editorView.osc !== null && layout === 'compact' ? ['wavetable'] as PanelId[] : arrangement.panels);
+    editorView.osc !== null && handheld && !split ? ['wavetable'] as PanelId[] :
+      handheld && !split ? arrangement.panels.slice(0, 1) : arrangement.panels);
   const stacked = $derived(arrangement.axis === 'rows' || (arrangement.axis === 'auto' && width < 720 && height > width * 1.22));
   const activePanel = $derived(arrangement.panels[target] ?? arrangement.panels[0]);
   const selectedSource = $derived(SOURCES[ui.source]);
@@ -125,6 +137,7 @@
     focusPanel = null;
     focusMod = false;
     ui.inspector = null;
+    mobileDock = false;
     browse.open = false;
     editorView.close();
     sampleEditor.close();
@@ -139,7 +152,10 @@
     sampleEditor.close();
     const existing = arrangement.panels.indexOf(id);
     if (existing >= 0 && existing !== index) {
-      if (arrangement.locked && existing > 0) return;
+      if (arrangement.locked && existing > 0) {
+        if (handheld && !split) focusPanel = id;
+        return;
+      }
       [arrangement.panels[index], arrangement.panels[existing]] = [arrangement.panels[existing], arrangement.panels[index]];
     } else arrangement.panels[index] = id;
     const osc = ['a', 'b', 'c'].indexOf(id);
@@ -151,6 +167,7 @@
     if (name.startsWith('LFO')) strip.lfo = Number(name.split(' ')[1]);
     if (name.startsWith('Env')) strip.env = Number(name.split(' ')[1]);
     if (reveal) {
+      mobileDock = true;
       ui.inspector = null;
       current.dock = 'expanded';
     }
@@ -159,17 +176,33 @@
     const panel = moduleFor(key);
     if (panel === 'lfo') strip.lfo = Number(key.split('.')[1]);
     if (panel === 'env') strip.env = Number(key.split('.')[1]);
-    const where = arrangement.panels.indexOf(panel);
-    if (where < 0) selectModule(panel, 0);
+    if (!visible.includes(panel)) selectModule(panel, 0);
     ui.inspector = null;
     await tick();
     const node = document.querySelector<HTMLElement>(`.hb-stage [data-param="${key}"]`);
+    let details = node?.closest('details');
+    while (details) {
+      details.open = true;
+      details = details.parentElement?.closest('details') ?? null;
+    }
     node?.focus({ preventScroll: true });
     node?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   function audioButton() {
     if (audio === 'error') void synth.start().catch(() => {});
     else synth.resume();
+  }
+  function toggleMobileDock() {
+    if (showDock) {
+      mobileDock = false;
+      ui.inspector = null;
+      ui.assigning = false;
+      focusMod = false;
+    } else mobileDock = true;
+  }
+  function toggleMobileKeys() {
+    current.mobileKeys = !showKeys;
+    if (!showKeys && current.keyboard === 'hidden') current.keyboard = 'normal';
   }
 </script>
 
@@ -179,30 +212,41 @@
       <img src={`${import.meta.env.BASE_URL}hummingbird.svg`} alt="" width="34" height="34" />
       <h1>Hummingbird <span>Synth</span></h1>
     </div>
-    <div class="hb-presets"><PresetBar /></div>
-    <div class="hb-transport"><Transport /></div>
+    <div class="hb-presets"><PresetBar minimal={handheld} /></div>
+    {#if !handheld}<div class="hb-transport"><Transport /></div>{/if}
     <div class="hb-output">
-      <button class="audio-status" data-status={audio} onclick={audioButton} title={audio === 'error' ? synth.error : `Audio ${audio}`}>
-        <i></i><span>{audio === 'running' ? 'Audio on' : audio === 'starting' ? 'Starting' : audio === 'error' ? 'Retry audio' : 'Enable audio'}</span>
+      <button class="audio-status" data-status={audio} aria-label={audioLabel} onclick={audioButton} title={audio === 'error' ? synth.error : audioLabel}>
+        <i></i><span>{audioCaption}</span>
       </button>
-      <div class="hb-meter"><Meter {synth} /><span title="Active voices and engine CPU load">{voices} VOX <b>{cpu.toFixed(1)}% CPU</b></span></div>
-      <div class="hb-master"><Knob param="master.volume" label="Output" size={27} inline pinAction={false} /></div>
+      {#if !handheld}
+        <div class="hb-meter"><Meter {synth} /><span title="Active voices and engine CPU load">{voices} VOX <b>{cpu.toFixed(1)}% CPU</b></span></div>
+        <div class="hb-master"><Knob param="master.volume" label="Output" size={27} inline pinAction={false} /></div>
+      {/if}
     </div>
   </header>
 
   <div class="hb-navigation">
-    <nav class="hb-workspaces hb-strip" aria-label="Workspaces">
-      {#each ui.data.workspaces as ws (ws.id)}
-        <button aria-current={current.id === ws.id ? 'page' : undefined} onclick={() => selectWorkspace(ws.id)}>{ws.name}</button>
-      {/each}
-    </nav>
+    {#if handheld}
+      <select class="hb-workspace-picker" aria-label="Workspace" value={current.id} onchange={(e) => selectWorkspace(e.currentTarget.value)}>
+        {#each ui.data.workspaces as ws (ws.id)}<option value={ws.id}>{ws.name}</option>{/each}
+      </select>
+      {#if canSplit}
+        <button class="hb-split" aria-pressed={split} onclick={() => { current.mobileSplit = !split; focusPanel = null; }}>Split</button>
+      {/if}
+    {:else}
+      <nav class="hb-workspaces hb-strip" aria-label="Workspaces">
+        {#each ui.data.workspaces as ws (ws.id)}
+          <button aria-current={current.id === ws.id ? 'page' : undefined} onclick={() => selectWorkspace(ws.id)}>{ws.name}</button>
+        {/each}
+      </nav>
+    {/if}
     <button class="hb-layout" aria-label="Layout" aria-expanded={edit} onclick={() => { edit = !edit; browse.open = false; }}>
       <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor"/><path d="M7 3v12m0-7h9" fill="none" stroke="currentColor"/></svg>
       <span>{edit ? 'Done' : 'Layout'}</span>
     </button>
   </div>
 
-  <div class="hb-tools">
+  {#if !handheld}<div class="hb-tools">
     <nav class="hb-modules hb-strip" aria-label="Modules">
       {#each shortcuts as item (item.id)}
         <button aria-pressed={activePanel === item.id} style:--module-color={item.color ?? 'var(--accent)'} onclick={() => selectModule(item.id)}>
@@ -217,8 +261,7 @@
       <option value="">More</option>
       {#each Object.entries(PANELS) as [id, title] (id)}<option value={id}>{title}</option>{/each}
     </select>
-    <div class="hb-audition"><Audition {synth} /></div>
-  </div>
+  </div>{/if}
 
   <main class="hb-stage" aria-label={current.name}>
     {#if browse.open}
@@ -234,7 +277,7 @@
     {:else if focusMod && modulationPanel}
       <div class="hb-overlay">
         <div class="hb-row hb-full-bar"><span>{selectedSource}</span><button onclick={() => focusMod = false}>Close editor</button></div>
-        <Panel id={modulationPanel} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
+        <Panel id={modulationPanel} {handheld} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
       </div>
     {:else}
       <div class="hb-grid" class:stacked={stacked && visible.length > 1} style:--proportions={proportions}
@@ -242,10 +285,20 @@
         {#each visible as id, i (id)}
           <section class="hb-cell" style:--module-color={colors[id] ?? 'var(--accent)'} aria-label={`${PANELS[id]} panel`}>
             <header class="hb-panelbar">
-              <button class="hb-paneltitle" aria-pressed={target === i} disabled={i > 0 && arrangement.locked}
-                title="Use this panel for module shortcuts" onclick={() => target = i}><i></i>{PANELS[id]}</button>
+              {#if handheld && !editorAdjacent}
+                <select class="hb-module-picker" aria-label={i === 0 ? 'Module' : 'Second module'} value={id}
+                  disabled={i > 0 && arrangement.locked} onchange={(e) => {
+                    selectModule(e.currentTarget.value as PanelId, i);
+                    e.currentTarget.value = visible[i];
+                  }}>
+                  {#each Object.entries(PANELS) as [key, name] (key)}<option value={key}>{name}</option>{/each}
+                </select>
+              {:else}
+                <button class="hb-paneltitle" aria-pressed={target === i} disabled={i > 0 && arrangement.locked}
+                  title="Use this panel for module shortcuts" onclick={() => target = i}><i></i>{PANELS[id]}</button>
+              {/if}
               <div class="hb-panelactions">
-                {#if !focusPanel && !editorAdjacent && layout !== 'compact'}
+                {#if !focusPanel && !editorAdjacent && !handheld}
                   <select title="Replace panel" aria-label={`Panel ${i + 1} module`} value="" disabled={i > 0 && arrangement.locked} onchange={(e) => {
                     if (e.currentTarget.value) selectModule(e.currentTarget.value as PanelId, i);
                     e.currentTarget.value = '';
@@ -253,15 +306,15 @@
                     <option value="">Change</option>
                     {#each Object.entries(PANELS) as [key, name] (key)}<option value={key}>{name}</option>{/each}
                   </select>
-                  {#if i === 1}<button aria-label="Lock secondary panel" aria-pressed={arrangement.locked} onclick={() => arrangement.locked = !arrangement.locked}>{arrangement.locked ? 'Locked' : 'Lock'}</button>{/if}
                 {/if}
-                <button class="hb-focus" title={focusPanel ? 'Restore panels' : 'Expand panel'} aria-label={focusPanel ? 'Restore panels' : `Expand ${PANELS[id]}`} onclick={() => focusPanel = focusPanel ? null : id}>
+                {#if i === 1 && !editorAdjacent}<button aria-label="Lock secondary panel" aria-pressed={arrangement.locked} onclick={() => arrangement.locked = !arrangement.locked}>{arrangement.locked ? 'Locked' : 'Lock'}</button>{/if}
+                {#if !handheld || split || focusPanel}<button class="hb-focus" title={focusPanel ? 'Restore panels' : 'Expand panel'} aria-label={focusPanel ? 'Restore panels' : `Expand ${PANELS[id]}`} onclick={() => focusPanel = focusPanel ? null : id}>
                   <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d={focusPanel ? 'M2 6h4V2m8 4h-4V2m4 8h-4v4m-8-4h4v4' : 'M6 2H2v4m8-4h4v4m0 4v4h-4m-8-4v4h4'} fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
+                </button>{/if}
               </div>
             </header>
             <div class="hb-panelbody" data-panel={id}>
-              <Panel {id} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
+              <Panel {id} {handheld} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
             </div>
           </section>
         {/each}
@@ -269,7 +322,7 @@
     {/if}
   </main>
 
-  <section class="hb-dock" aria-label="Modulation dock" style:--mod-source={sourceColor(ui.source)}>
+  <section class="hb-dock" hidden={!showDock} aria-label="Modulation dock" style:--mod-source={sourceColor(ui.source)}>
     {#if ui.inspector}
       <div class="hb-inspector">
         <div class="hb-row hb-full-bar"><strong>{ui.inspector.key ? PARAMS[PARAM_ID[ui.inspector.key]].name : selectedSource}</strong><button onclick={() => ui.inspector = null}>Close</button></div>
@@ -282,7 +335,7 @@
           {#if modulationPanel}<button onclick={() => focusMod = true}>Expand editor</button>{/if}
         </div>
         {#if modulationPanel}
-          <Panel id={modulationPanel} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
+          <Panel id={modulationPanel} {handheld} onmodule={goToParam} onsource={(s) => selectSource(s, true)} oscillator={selectedOsc} onreference={(n) => selectModule(oscPanel(n))} />
         {:else}
           <Routings compact sourceFilter={ui.source} onmodule={goToParam} onsource={(s) => selectSource(s, true)} />
         {/if}
@@ -290,9 +343,10 @@
     {/if}
     <div class="hb-dockbar">
       <button aria-expanded={current.dock === 'expanded'} onclick={() => { current.dock = current.dock === 'expanded' ? 'collapsed' : 'expanded'; focusMod = false; ui.inspector = null; }}>
-        <span aria-hidden="true">⌁</span> <b>Modulation</b>
+        {#if handheld}{current.dock === 'expanded' ? 'Hide editor' : 'Edit source'}
+        {:else}<span aria-hidden="true">⌁</span> <b>Modulation</b>{/if}
       </button>
-      {#if current.dock !== 'hidden' || ui.assigning}
+      {#if handheld || current.dock !== 'hidden' || ui.assigning}
         <div class="hb-source-shortcuts hb-strip" aria-label="Common modulation sources">
           {#each ['Env 1', 'Env 2', 'LFO 1', 'LFO 2', 'Macro 1'] as name (name)}
             {@const source = SOURCE[name as SourceName]}
@@ -317,8 +371,22 @@
     </div>
   </section>
   <footer class="hb-footer">
-    <PerformanceKeys {synth} size={current.keyboard} compact={layout === 'compact'} onsize={(value) => current.keyboard = value} />
-    <div class="hb-midi"><MidiButton {synth} /></div>
+    <div class="hb-play-controls" hidden={handheld && !playControls}>
+      {#if handheld && playControls}<Transport />{/if}
+      <Audition {synth} />
+    </div>
+    <div class="hb-key-controls" hidden={handheld && !showKeys}>
+      <PerformanceKeys {synth} size={showKeys ? current.keyboard : 'hidden'} compact={layout === 'compact'} {handheld} onsize={(value) => current.keyboard = value} />
+    </div>
+    {#if handheld}
+      <nav class="hb-drawer-bar" aria-label="Playing and modulation">
+        <button aria-expanded={showKeys} onclick={toggleMobileKeys}>Keys</button>
+        <button aria-expanded={showDock} onclick={toggleMobileDock}>Modulation{ui.assigning ? ' · Assigning' : ''}</button>
+        <button aria-expanded={playControls} onclick={() => playControls = !playControls}>Playback</button>
+      </nav>
+    {:else}
+      <div class="hb-midi"><MidiButton {synth} /></div>
+    {/if}
   </footer>
 </div>
 <ContextMenu />

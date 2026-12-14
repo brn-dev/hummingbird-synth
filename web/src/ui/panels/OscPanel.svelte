@@ -26,7 +26,7 @@
   import { editorView } from '../../editor/editor.svelte';
   import { sampleEditor } from '../../sampler/sampler.svelte';
 
-  let { osc, onreference }: { osc: number; onreference?: (osc: number) => void } = $props();
+  let { osc, handheld = false, onreference }: { osc: number; handheld?: boolean; onreference?: (osc: number) => void } = $props();
   const synth = getContext<Synth>('synth');
   const L = $derived('abc'[osc]);
   const NAME = $derived(`Osc ${L.toUpperCase()}`);
@@ -157,8 +157,34 @@
   }))]);
 </script>
 
+{#snippet dials(names: readonly string[])}
+  <div class="grid">
+    {#each names as name (name)}
+      <Knob param={k(name)} size={handheld ? 40 : 30} {color} />
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet warpControls()}
+  <div class="warps">
+    <Select param={k('warp1_mode')} max={WARP_MAX} />
+    <Knob param={k('warp1_amount')} label={handheld ? 'Amount' : 'Amt'} size={26} {color} />
+    <Select param={k('warp2_mode')} max={WARP_MAX} />
+    <Knob param={k('warp2_amount')} label={handheld ? 'Amount' : 'Amt'} size={26} {color} />
+  </div>
+  {#if onreference && warpLinks.length}
+    <div class="row">
+      {#each warpLinks as other (other)}<button onclick={() => onreference?.(other)}>Edit warp source · Osc {'ABC'[other]}</button>{/each}
+    </div>
+  {/if}
+  {#if remapOn}
+    <div class="remap"><span>Remap curve</span><RemapEditor {osc} {color} width={170} height={64} /></div>
+  {/if}
+{/snippet}
+
 <section
   class="panel osc"
+  class:handheld
   data-explain={`osc.${L}`}
   aria-label={NAME}
   style:--accent={color}
@@ -170,7 +196,7 @@
 >
   <header>
     <Toggle param={k('enable')} label={NAME.toUpperCase()} {color} power />
-    <div class="type"><Select param={k('type')} label="" /></div>
+    {#if !handheld}<div class="type"><Select param={k('type')} label="" /></div>{/if}
     <select
       class="table"
       aria-label={`${NAME} source`}
@@ -240,125 +266,104 @@
 
   {#if type === TYPE.wavetable}
     <div class="display"><WtDisplay {osc} {color} /></div>
-    <div class="grid">
-      <Knob param={k('wt_pos')} size={30} {color} />
-      <Knob param={k('level')} size={30} {color} />
-      <Knob param={k('pan')} size={30} {color} />
-      <Knob param={k('unison')} size={30} {color} />
-      <Knob param={k('detune')} size={30} {color} />
-      <Knob param={k('blend')} size={30} {color} />
-      <Knob param={k('octave')} size={30} {color} />
-      <Knob param={k('semi')} size={30} {color} />
-      <Knob param={k('fine')} size={30} {color} />
-      <Knob param={k('coarse')} size={30} {color} />
-      <Knob param={k('phase')} size={30} {color} />
-      <Knob param={k('rand_phase')} size={30} {color} />
-    </div>
-    <div class="warps">
-      <Select param={k('warp1_mode')} max={WARP_MAX} />
-      <Knob param={k('warp1_amount')} label="Amt" size={26} {color} />
-      <Select param={k('warp2_mode')} max={WARP_MAX} />
-      <Knob param={k('warp2_amount')} label="Amt" size={26} {color} />
-    </div>
-    {#if onreference && warpLinks.length}
-      <div class="row">
-        {#each warpLinks as other (other)}<button onclick={() => onreference?.(other)}>Edit warp source · Osc {'ABC'[other]}</button>{/each}
-      </div>
-    {/if}
-    {#if remapOn}
-      <div class="remap"><span>Remap curve</span><RemapEditor {osc} {color} width={170} height={64} /></div>
+    {#if handheld}
+      {@render dials(['wt_pos', 'level', 'pan', 'unison', 'detune', 'octave'])}
+      <details class="disclosure">
+        <summary>Warp</summary>
+        {@render warpControls()}
+      </details>
+      <details class="disclosure">
+        <summary>Tuning and phase</summary>
+        {@render dials(['semi', 'fine', 'coarse', 'phase', 'rand_phase', 'blend'])}
+      </details>
+    {:else}
+      {@render dials(['wt_pos', 'level', 'pan', 'unison', 'detune', 'blend', 'octave', 'semi', 'fine', 'coarse', 'phase', 'rand_phase'])}
+      {@render warpControls()}
     {/if}
   {:else if type === TYPE.sample}
     <div class="display"><SampleView {osc} {color} /></div>
-    <div class="grid">
-      <Knob param={k('smp_start')} size={30} {color} />
-      <Knob param={k('smp_end')} size={30} {color} />
-      <Knob param={k('loop_start')} size={30} {color} />
-      <Knob param={k('loop_end')} size={30} {color} />
-      <Knob param={k('xfade')} size={30} {color} />
-      <Knob param={k('rate')} size={30} {color} />
-      <Knob param={k('level')} size={30} {color} />
-      <Knob param={k('pan')} size={30} {color} />
-      <Knob param={k('octave')} size={30} {color} />
-      <Knob param={k('semi')} size={30} {color} />
-      <Knob param={k('fine')} size={30} {color} />
-      <Knob param={k('root')} size={30} {color} />
-    </div>
-    <div class="row">
-      <Select param={k('loop_mode')} />
-      <Toggle param={k('snap')} {color} />
-      <Toggle param={k('keytrack')} {color} />
-      <Toggle param={k('slice')} {color} />
-      <Toggle param={k('tail')} {color} />
-    </div>
+    {#snippet sampleOptions()}
+      <div class="row">
+        <Select param={k('loop_mode')} />
+        <Toggle param={k('snap')} {color} />
+        <Toggle param={k('keytrack')} {color} />
+        <Toggle param={k('slice')} {color} />
+        <Toggle param={k('tail')} {color} />
+      </div>
+    {/snippet}
+    {#if handheld}
+      {@render dials(['smp_start', 'smp_end', 'level', 'pan', 'rate', 'octave'])}
+      <details class="disclosure">
+        <summary>Loop and pitch</summary>
+        {@render dials(['loop_start', 'loop_end', 'xfade', 'semi', 'fine', 'root'])}
+        {@render sampleOptions()}
+      </details>
+    {:else}
+      {@render dials(['smp_start', 'smp_end', 'loop_start', 'loop_end', 'xfade', 'rate', 'level', 'pan', 'octave', 'semi', 'fine', 'root'])}
+      {@render sampleOptions()}
+    {/if}
   {:else if type === TYPE.multi}
     <div class="display"><ZoneMap {osc} {color} /></div>
-    <div class="grid">
-      <Knob param={k('level')} size={30} {color} />
-      <Knob param={k('pan')} size={30} {color} />
-      <Knob param={k('octave')} size={30} {color} />
-      <Knob param={k('semi')} size={30} {color} />
-      <Knob param={k('fine')} size={30} {color} />
-      <Knob param={k('rate')} size={30} {color} />
-    </div>
+    {@render dials(['level', 'pan', 'octave', 'semi', 'fine', 'rate'])}
   {:else if type === TYPE.granular}
     <div class="display split">
       <SampleView {osc} {color} mode="granular" />
       <XYPad x={k('gr_position')} y={k('gr_length')} {color} />
     </div>
-    <div class="grid">
-      <Knob param={k('gr_density')} size={30} {color} />
-      <Knob param={k('gr_length')} size={30} {color} />
-      <Knob param={k('gr_position')} size={30} {color} />
-      <Knob param={k('gr_scan')} size={30} {color} />
-      <Knob param={k('gr_spray')} size={30} {color} />
-      <Knob param={k('gr_pitch_rand')} size={30} {color} />
-      <Knob param={k('gr_pan')} size={30} {color} />
-      <Knob param={k('gr_timbre')} size={30} {color} />
-      <Knob param={k('level')} size={30} {color} />
-      <Knob param={k('octave')} size={30} {color} />
-      <Knob param={k('semi')} size={30} {color} />
-      <Knob param={k('fine')} size={30} {color} />
-    </div>
-    <div class="row">
-      <Select param={k('gr_window')} />
-      <Select param={k('gr_direction')} />
-      <Toggle param={k('gr_sync')} {color} />
-      <Toggle param={k('gr_loop')} {color} />
-    </div>
+    {#snippet grainOptions()}
+      <div class="row">
+        <Select param={k('gr_window')} />
+        <Select param={k('gr_direction')} />
+        <Toggle param={k('gr_sync')} {color} />
+        <Toggle param={k('gr_loop')} {color} />
+      </div>
+    {/snippet}
+    {#if handheld}
+      {@render dials(['gr_density', 'gr_length', 'gr_position', 'gr_scan', 'gr_spray', 'level'])}
+      <details class="disclosure">
+        <summary>Grain settings and pitch</summary>
+        {@render dials(['gr_pitch_rand', 'gr_pan', 'gr_timbre', 'octave', 'semi', 'fine'])}
+        {@render grainOptions()}
+      </details>
+    {:else}
+      {@render dials(['gr_density', 'gr_length', 'gr_position', 'gr_scan', 'gr_spray', 'gr_pitch_rand', 'gr_pan', 'gr_timbre', 'level', 'octave', 'semi', 'fine'])}
+      {@render grainOptions()}
+    {/if}
   {:else}
     <div class="display" class:halves={filterOn}>
       <SpectrogramView {osc} {color} />
       {#if filterOn}<SpecFilterEditor {osc} {color} />{/if}
     </div>
-    <div class="grid">
-      <Knob param={k('sp_position')} size={30} {color} />
-      <Knob param={k('sp_scan')} size={30} {color} />
-      <Knob param={k('sp_low')} size={30} {color} />
-      <Knob param={k('sp_high')} size={30} {color} />
-      <Knob param={k('sp_warp_amt')} size={30} {color} />
-      <Knob param={k('root')} size={30} {color} />
-      <Knob param={k('level')} size={30} {color} />
-      <Knob param={k('pan')} size={30} {color} />
-      <Knob param={k('octave')} size={30} {color} />
-      <Knob param={k('semi')} size={30} {color} />
-      <Knob param={k('fine')} size={30} {color} />
-      <Knob param={k('coarse')} size={30} {color} />
-    </div>
-    <div class="row">
-      <Select param={k('sp_warp')} />
-      <Toggle param={k('sp_loop')} {color} />
-      <Toggle param={k('sp_filter')} {color} />
-      <Toggle param={k('keytrack')} {color} />
-    </div>
+    {#snippet spectralOptions()}
+      <div class="row">
+        <Select param={k('sp_warp')} />
+        <Toggle param={k('sp_loop')} {color} />
+        <Toggle param={k('sp_filter')} {color} />
+        <Toggle param={k('keytrack')} {color} />
+      </div>
+    {/snippet}
+    {#if handheld}
+      {@render dials(['sp_position', 'sp_scan', 'sp_low', 'sp_high', 'pan', 'level'])}
+      <details class="disclosure">
+        <summary>Spectral warp and pitch</summary>
+        {@render dials(['sp_warp_amt', 'root', 'octave', 'semi', 'fine', 'coarse'])}
+        {@render spectralOptions()}
+      </details>
+    {:else}
+      {@render dials(['sp_position', 'sp_scan', 'sp_low', 'sp_high', 'sp_warp_amt', 'root', 'level', 'pan', 'octave', 'semi', 'fine', 'coarse'])}
+      {@render spectralOptions()}
+    {/if}
   {/if}
   <details class="more">
-    <summary>{type === TYPE.wavetable ? 'Unison, phase and key range' : type === TYPE.sample ? 'Unison and key range' : 'Pitch and key range'}</summary>
+    <summary>{handheld ? 'Advanced' : type === TYPE.wavetable ? 'Unison, phase and key range' : type === TYPE.sample ? 'Unison and key range' : 'Pitch and key range'}</summary>
+    {#if handheld}<Select param={k('type')} label="Oscillator type" />{/if}
     {#if onreference}<Select param={k('route')} label="Output routing" join={serial ? IN_SERIES : null} />{/if}
     {#if type === TYPE.wavetable || type === TYPE.sample}
       <div class="grid small">
-        <Knob param={k('unison')} size={24} {color} />
-        <Knob param={k('detune')} size={24} {color} />
+        {#if !handheld || type !== TYPE.wavetable}
+          <Knob param={k('unison')} size={24} {color} />
+          <Knob param={k('detune')} size={24} {color} />
+        {/if}
         <Knob param={k('width')} size={24} {color} />
         <Knob param={k('uni_range')} size={24} {color} />
         {#if type === TYPE.wavetable}

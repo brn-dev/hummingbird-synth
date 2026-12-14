@@ -19,6 +19,9 @@ const param = (p, key) => p.locator(`.hb-stage [data-param="${key}"]`).first();
 const mod = (p) => p.getByRole('region', { name: 'Modulation dock' });
 const value = (p, key) => p.evaluate((k) => window.__synth.getParam(k), key);
 const held = (p) => p.evaluate(() => window.__synth.synth.heldNotes.length);
+const workspace = (p, value) => p.getByLabel('Workspace', { exact: true }).selectOption(value);
+const chooseModule = (p, value) => p.getByLabel('Module', { exact: true }).selectOption(value);
+const warp = (p) => p.locator('.osc summary', { hasText: /^Warp$/ });
 function wavetable() {
   const frames = 2048;
   const wav = Buffer.alloc(44 + frames * 2);
@@ -75,13 +78,19 @@ try {
   if (shotDir) await mkdir(shotDir, { recursive: true });
   for (const [width, height, layout, count, shot] of [
     [320, 640, 'compact', 1], [360, 800, 'compact', 1, 'compact'], [412, 915, 'compact', 1],
-    [700, 800, 'expanded', 2, 'expanded'], [800, 700, 'expanded', 2], [820, 1100, 'expanded', 2],
+    [700, 800, 'expanded', 1, 'expanded'], [800, 700, 'expanded', 1], [820, 1100, 'expanded', 1],
     [1366, 768, 'desktop', 3, 'desktop'], [1920, 1080, 'desktop', 3],
   ]) {
     const touch = layout !== 'desktop';
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
     const p = await open(context);
     await assertLayout(p, width, layout, count);
+    if (touch) {
+      assert.equal(await mod(p).isVisible(), false);
+      assert.equal(await p.getByRole('group', { name: 'Keyboard', exact: true }).isVisible(), false);
+      assert.equal(await p.locator('.osc [role="slider"]:visible').count(), 6);
+      assert.ok((await p.locator('.hb-stage').boundingBox()).height >= height * 0.65);
+    }
     if (shotDir && shot) {
       await p.waitForFunction(() => !!window.__synth.synth.tables.osc[0]);
       await p.evaluate(() => document.fonts.ready);
@@ -90,24 +99,29 @@ try {
     }
     await context.close();
   }
-  console.log('PASS eight representative viewports and document overflow');
+  console.log('PASS eight viewports, mobile editing space, and collapsed controls');
   if (process.env.HB_SHOTS_ONLY) process.exitCode = 0;
   else {
     const context = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
     const p = await open(context);
     await enable(p);
+    await button(p, 'Keys').tap();
+    await p.getByRole('group', { name: 'Keyboard', exact: true }).waitFor();
+    await p.getByRole('navigation', { name: 'Playing and modulation' }).getByRole('button', { name: 'Keys' }).tap();
+    assert.equal(await p.getByRole('group', { name: 'Keyboard', exact: true }).isVisible(), false);
     const later = (key, n) => p.evaluate(({ key, n }) => window.__synth.setParam(key, n), { key, n });
     await pinParam(p, 'osc.a.wt_pos');
+    await warp(p).tap();
     await pinParam(p, 'osc.a.warp1_amount');
-    await button(p, 'Filter 1').click();
+    await chooseModule(p, 'filter1');
     await pinParam(p, 'filter.1.cutoff');
-    await button(p, 'Effects').click();
+    await workspace(p, 'effects');
     await p.getByLabel('Add an effect', { exact: true }).selectOption({ label: 'Distortion' });
     await button(p, 'Edit Distortion 1').click();
     const drive = p.locator('[data-param^="fx.distortion.1."][data-param$=".drive"]').first();
     const fxKey = await drive.getAttribute('data-param');
     await drive.locator('..').getByRole('button', { name: /^Pin / }).click();
-    await button(p, 'Performance').click();
+    await workspace(p, 'performance');
     for (const key of ['osc.a.wt_pos', 'osc.a.warp1_amount', 'filter.1.cutoff', fxKey]) {
       const knob = param(p, key);
       const pin = p.locator(`[data-pin="${key}"]`);
@@ -120,18 +134,20 @@ try {
     }
     console.log('PASS wavetable position, FM warp, cutoff and effect pin round-trip');
 
-    await button(p, 'Sound Design').click();
-    await button(p, 'Osc A').click();
+    await workspace(p, 'design');
+    await chooseModule(p, 'a');
+    await warp(p).tap();
     await p.locator('[data-param="osc.a.warp1_mode"]').selectOption({ label: 'FM <- B' });
+    await button(p, 'Modulation').tap();
     await p.getByLabel('Modulation source', { exact: true }).selectOption({ label: 'LFO 1' });
     await button(mod(p), 'Assign').click();
     await param(p, 'osc.a.warp1_amount').click();
     const depth = mod(p).getByRole('slider', { name: /^Depth for / });
     await depth.fill('33');
     await button(mod(p), 'Pin depth').click();
-    await button(p, 'Filter 1').click();
+    await chooseModule(p, 'filter1');
     await param(p, 'filter.1.cutoff').click();
-    await button(p, 'Effects').click();
+    await workspace(p, 'effects');
     await button(p, 'Edit Distortion 1').click();
     await param(p, fxKey).click();
     const routes = await p.evaluate(() => window.__synth.matrix());
@@ -140,7 +156,7 @@ try {
     await button(mod(p), 'Cancel').click();
     console.log('PASS persistent LFO assignment across oscillator, filter and effect');
 
-    await button(p, 'Performance').click();
+    await workspace(p, 'performance');
     const pinnedDepth = p.locator('[data-pin="LFO 1 → osc.a.warp1_amount"] input');
     assert.equal(await pinnedDepth.inputValue(), '33');
     await pinnedDepth.fill('29');
@@ -180,7 +196,7 @@ try {
     });
     await p.waitForFunction(() => window.__synth.seq.state().playing);
     const startBeat = await p.evaluate(() => window.__synth.seq.state().beat);
-    for (const [width, height, layout, panels] of [[700, 800, 'expanded', 2], [1366, 768, 'desktop', 3], [360, 800, 'compact', 1]]) {
+    for (const [width, height, layout, panels] of [[700, 800, 'expanded', 1], [1366, 768, 'desktop', 3], [360, 800, 'compact', 1]]) {
       await p.setViewportSize({ width, height });
       await assertLayout(p, width, layout, panels);
     }
@@ -190,10 +206,10 @@ try {
     await p.evaluate(() => window.__synth.seq.play(false));
     console.log('PASS transport and same audio engine through fold/unfold/desktop transitions');
 
-    await button(p, 'Effects').click();
+    await workspace(p, 'effects');
     await button(p, 'Remove Distortion 1').click();
     await p.getByLabel('Add an effect', { exact: true }).selectOption({ label: 'Distortion' });
-    await button(p, 'Performance').click();
+    await workspace(p, 'performance');
     await p.locator(`[data-pin="${fxKey}"]`).getByText('Effect unavailable', { exact: true }).waitFor();
     console.log('PASS a recycled effect instance does not inherit the removed effect’s pin');
 
@@ -209,8 +225,15 @@ try {
     await p.reload();
     await p.getByRole('main', { name: 'Fold lab' }).waitFor();
     await p.setViewportSize({ width: 700, height: 800 });
+    await assertLayout(p, 700, 'expanded', 1);
+    assert.equal(await p.getByLabel('Module', { exact: true }).inputValue(), 'filter1');
+    await button(p, 'Split').tap();
     await assertLayout(p, 700, 'expanded', 2);
-    assert.deepEqual(await p.locator('.hb-paneltitle').allTextContents(), ['Filter 1', 'Quick Edit']);
+    assert.equal(await p.getByLabel('Second module', { exact: true }).inputValue(), 'pins');
+    await p.reload();
+    await assertLayout(p, 700, 'expanded', 2);
+    await button(p, 'Split').tap();
+    await assertLayout(p, 700, 'expanded', 1);
     console.log('PASS layout creation, panel reordering and persistence');
 
     await enable(p);
@@ -232,7 +255,7 @@ try {
     assertNear(await value(p, 'osc.a.wt_pos'), 0.72);
     console.log('PASS upstream preset import, edit and export');
 
-    await p.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Modulation', exact: true }).click();
+    await workspace(p, 'modulation');
     await enable(p);
     const graph = p.getByRole('img', { name: 'LFO 1 shape' }).first();
     await graph.waitFor();
@@ -261,9 +284,12 @@ try {
     await p.evaluate(() => window.__synth.noteOff(67));
     console.log('PASS touch curve editing and one-shot LFO hold/retrigger');
 
-    await button(p, 'Sound Design').click();
-    await button(p, 'Osc A').click();
-    await p.locator('[data-param="osc.a.type"]').selectOption({ label: 'Wavetable' });
+    await workspace(p, 'design');
+    await chooseModule(p, 'a');
+    if (await p.locator('[data-param="osc.a.type"]').inputValue() !== '0') {
+      await p.locator('.osc details.more summary').tap();
+      await p.locator('[data-param="osc.a.type"]').selectOption({ label: 'Wavetable' });
+    }
     await p.locator('section[aria-label="Osc A"] input[accept=".wav,audio/wav"]').setInputFiles({
       name: 'fold-test.wav', mimeType: 'audio/wav', buffer: wavetable(),
     });
@@ -275,9 +301,8 @@ try {
     await p.waitForFunction(() => window.__synth.synth.tables.osc[0]?.name === 'fold-test');
     console.log('PASS WAV import, embedded export and restored local asset');
 
-    await p.getByRole('navigation', { name: 'Workspaces' }).getByRole('button', { name: 'Sequencer', exact: true }).click();
+    await workspace(p, 'sequence');
     await enable(p);
-    await button(p, 'Expand Piano roll').click();
     const roll = p.getByRole('application', { name: /^Clip 1:/ }).locator('canvas');
     await roll.waitFor();
     await p.evaluate(() => {
@@ -289,11 +314,13 @@ try {
     const notePos = { x: rollBox.width * 0.06, y: rollBox.height * 0.52 };
     await roll.tap({ position: notePos });
     await p.waitForFunction(() => window.__synth.synth.clips.clips[0].notes.length === 1);
+    await button(p, 'Playback').tap();
     await p.getByLabel('Audition mode').selectOption({ label: 'Selected clip' });
     await button(p, 'Audition').click();
     await p.waitForFunction(() => window.__synth.synth.previewing);
     assert.equal(await p.evaluate(() => window.__synth.getPlain('clip.enable')), 0);
     await button(p, 'Stop audition').click();
+    await button(p, 'Playback').tap();
     await button(p, 'Erase').click();
     await roll.tap({ position: notePos });
     await p.waitForFunction(() => window.__synth.synth.clips.clips[0].notes.length === 0);
@@ -320,8 +347,8 @@ try {
     await context.setOffline(true);
     await p.reload();
     await enable(p);
-    await button(p, 'Sound Design').click();
-    await button(p, 'Osc A').click();
+    await workspace(p, 'design');
+    await chooseModule(p, 'a');
     assert.equal(await p.getByLabel('Osc A source', { exact: true }).count(), 1);
     await button(p, 'Save preset').click();
     await p.getByRole('status').filter({ hasText: 'Saved' }).waitFor();

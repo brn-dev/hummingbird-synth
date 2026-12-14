@@ -9,7 +9,9 @@
   import type { Synth } from '../../synth';
   import type { Library } from '../../state/library';
   import { browse } from './browse.svelte';
+  import { menu } from '../primitives/menu.svelte';
 
+  const { minimal = false }: { minimal?: boolean } = $props();
   const synth = getContext<Synth>('synth');
   let name = $state(synth.meta.name);
   let dirty = $state(false);
@@ -68,16 +70,28 @@
 </script>
 
 <div class="presets" data-explain="presets">
-  <button class="icon" aria-label="Previous preset" title="Previous preset" onclick={() => step(-1)}>‹</button>
+  {#if !minimal}<button class="icon" aria-label="Previous preset" title="Previous preset" onclick={() => step(-1)}>‹</button>{/if}
   <button class="name" aria-label="Browse presets" aria-expanded={browse.open} title="Browse presets" onclick={() => (browse.open = !browse.open)}>
     <span class="text">{name}</span>{#if dirty}<span class="dirty" title="Edited since it was loaded or saved">*</span>{/if}
   </button>
-  <button class="icon" aria-label="Next preset" title="Next preset" onclick={() => step(1)}>›</button>
+  {#if !minimal}<button class="icon" aria-label="Next preset" title="Next preset" onclick={() => step(1)}>›</button>{/if}
   <button class="save" aria-label="Save preset" title="Save (Cmd/Ctrl+S). A factory preset is saved as a copy in your library." onclick={save}>Save</button>
-  <div class="history">
+  {#if minimal}
+    <button class="preset-options" aria-label="Preset options" onclick={(e) => {
+      const bounds = e.currentTarget.getBoundingClientRect();
+      menu.show(e, [
+        { label: 'Previous preset', action: () => step(-1) },
+        { label: 'Next preset', action: () => step(1) },
+        { label: 'Undo', disabled: !canUndo, action: () => synth.history.undo() },
+        { label: 'Redo', disabled: !canRedo, action: () => synth.history.redo() },
+      ], { x: bounds.right - 170, y: bounds.bottom + 5 });
+    }}>···</button>
+  {:else}
+    <div class="history">
     <button class="icon" aria-label="Undo" title="Undo (Cmd/Ctrl+Z)" disabled={!canUndo} onclick={() => synth.history.undo()}>↶</button>
     <button class="icon" aria-label="Redo" title="Redo (Shift+Cmd/Ctrl+Z)" disabled={!canRedo} onclick={() => synth.history.redo()}>↷</button>
-  </div>
+    </div>
+  {/if}
   {#if note}<span class="note" role="status">{note}</span>{/if}
 </div>
 

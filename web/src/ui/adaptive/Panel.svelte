@@ -17,9 +17,9 @@
   import Routings from './Routings.svelte';
   import { type Panel } from './workspaces';
 
-  const { id, onmodule, onsource, oscillator, onreference }: {
+  const { id, handheld, onmodule, onsource, oscillator, onreference }: {
     id: Panel; onmodule: (key: ParamKey) => void; onsource: (source: number) => void;
-    oscillator: number; onreference: (osc: number) => void;
+    handheld: boolean; oscillator: number; onreference: (osc: number) => void;
   } = $props();
   const synth = getContext<Synth>('synth');
   const pages = {
@@ -36,7 +36,7 @@
 </script>
 
 {#if id === 'a' || id === 'b' || id === 'c'}
-  <OscPanel osc={'abc'.indexOf(id)} {onreference} />
+  <OscPanel osc={'abc'.indexOf(id)} {handheld} {onreference} />
 {:else if id === 'filter1' || id === 'filter2'}
   <FilterPanel n={id === 'filter1' ? 1 : 2} />
   <div class="hb-row filter-routing">

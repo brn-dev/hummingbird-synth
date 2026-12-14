@@ -13,11 +13,11 @@ class Menu {
   y = $state(0);
   items = $state<MenuItem[]>([]);
 
-  show(e: MouseEvent, items: MenuItem[]): void {
+  show(e: MouseEvent, items: MenuItem[], position = { x: e.clientX, y: e.clientY }): void {
     e.preventDefault();
     this.items = items;
-    this.x = e.clientX;
-    this.y = e.clientY;
+    this.x = position.x;
+    this.y = position.y;
     this.open = true;
   }
 

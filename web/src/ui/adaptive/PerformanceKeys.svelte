@@ -7,8 +7,8 @@
   import type { KeyboardSize } from './workspaces';
   import { adaptiveControls } from './instrument.svelte';
 
-  const { synth, size, compact, onsize }: {
-    synth: Synth; size: KeyboardSize; compact: boolean; onsize: (size: KeyboardSize) => void;
+  const { synth, size, compact, handheld, onsize }: {
+    synth: Synth; size: KeyboardSize; compact: boolean; handheld: boolean; onsize: (size: KeyboardSize) => void;
   } = $props();
   const adaptive = adaptiveControls();
   const notes = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -26,7 +26,7 @@
   const scale = $derived(mode === 'off' ? undefined : new Set(
     (mode === 'major' ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 3, 5, 7, 8, 10]).map((n) => (n + root) % 12)));
   const low = $derived((octave + 1) * 12);
-  const high = $derived(Math.min(120, low + (octaves || (compact ? 1 : 3)) * 12));
+  const high = $derived(Math.min(120, low + (octaves || (compact ? 1 : handheld ? 2 : 3)) * 12));
   const height = $derived(size === 'compact' ? 51 : size === 'expanded' ? (compact ? 110 : 132) : 78);
 
   function panic() {
@@ -42,22 +42,24 @@
   });
 </script>
 
-<section class="performance-keys" aria-label="Performance keyboard" data-size={size}>
+<section class="performance-keys" class:handheld aria-label="Performance keyboard" data-size={size}>
   <div class="hb-row keyboard-toolbar">
-    <button class="show" aria-expanded={size !== 'hidden'} onclick={() => onsize(size === 'hidden' ? 'normal' : 'hidden')} title="Show or hide keyboard">
+    {#if !handheld}<button class="show" aria-expanded={size !== 'hidden'} onclick={() => onsize(size === 'hidden' ? 'normal' : 'hidden')} title="Show or hide keyboard">
       <svg viewBox="0 0 20 16" width="17" height="14" aria-hidden="true"><rect x="1" y="2" width="18" height="12" rx="2" fill="none" stroke="currentColor"/><path d="M5 2v7m5-7v7m5-7v7" stroke="currentColor" stroke-width="2"/></svg>
       <span>Keys</span>
-    </button>
+    </button>{/if}
     {#if size !== 'hidden'}
       <div class="hb-row octave">
         <button aria-label="Octave down" disabled={octave === 1} onclick={() => octave--}>−</button>
         <span>C{octave}</span>
         <button aria-label="Octave up" disabled={octave === 8} onclick={() => octave++}>+</button>
       </div>
-      <button aria-pressed={sustain} onclick={() => sustain = !sustain}>Sustain</button>
-      <button aria-pressed={latch !== 'off'} onclick={() => latch = latch === 'off' ? 'note' : 'off'}>Latch</button>
+      {#if !handheld}
+        <button aria-pressed={sustain} onclick={() => sustain = !sustain}>Sustain</button>
+        <button aria-pressed={latch !== 'off'} onclick={() => latch = latch === 'off' ? 'note' : 'off'}>Latch</button>
+      {/if}
       <details class="keyboard-settings">
-        <summary aria-label="Keyboard settings" title="Keyboard settings">•••</summary>
+        <summary aria-label="Keyboard settings" title="Keyboard settings">{handheld ? 'Options' : '•••'}</summary>
         <div class="keyboard-options">
           <label>Keyboard size <select value={size} onchange={(e) => onsize(e.currentTarget.value as KeyboardSize)}>
             <option value="compact">Compact</option><option value="normal">Normal</option><option value="expanded">Expanded</option><option value="hidden">Hidden</option>
@@ -66,6 +68,7 @@
           <label>Velocity <input type="range" min="0.05" max="1" step="0.01" bind:value={velocity} /></label>
           <label><input type="checkbox" bind:checked={dynamic} /> Position-based velocity</label>
           <label><input type="checkbox" bind:checked={showWheels} /> Pitch and mod wheels</label>
+          {#if handheld}<label><input type="checkbox" bind:checked={sustain} /> Sustain</label>{/if}
           <MidiButton {synth} />
           <label>Latch mode <select bind:value={latch}><option value="off">Off</option><option value="note">Note latch</option><option value="chord">Chord latch</option></select></label>
           <label>Scale <select bind:value={mode}><option value="off">Off</option><option value="major">Major</option><option value="minor">Minor</option></select></label>
@@ -99,9 +102,14 @@
   .keyboard-options {
     position: absolute; z-index: 5; bottom: calc(100% + 6px); right: 0;
     display: grid; gap: 4px; width: min(230px, calc(100vw - 28px));
+    max-height: 55dvh; overflow: auto;
     padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
   }
   .keyboard-options label { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .handheld .keyboard-toolbar { position: relative; }
+  .handheld details { position: static; }
+  .handheld details summary { min-height: var(--target); align-content: center; padding-inline: 9px; }
+  .handheld .keyboard-options { left: 0; right: auto; }
   @media (max-width: 370px) {
     .show span { display: none; }
     .keyboard-toolbar { gap: 2px; }

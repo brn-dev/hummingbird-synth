@@ -1,9 +1,10 @@
 # Hummingbird Synth
 
 A touch-first wavetable synthesizer for phones, foldables, tablets and desktops,
-forked from [birdsynth](https://github.com/davenull/birdsynth). Hummingbird uses
-one, two or several independently configurable panels according to the space
-available. Use **Layout → Classic UI** to open the original desktop faceplate
+forked from [birdsynth](https://github.com/davenull/birdsynth). Phones and foldables
+open with one editor and bring up playing and modulation controls on demand.
+Unfolded displays offer an optional second panel. Use **Layout → Classic UI**
+to open the original desktop faceplate
 with the current sound and transport.
 
 The DSP engine is written in Rust and compiled to WebAssembly (simd128), with

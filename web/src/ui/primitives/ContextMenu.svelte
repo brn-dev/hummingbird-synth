@@ -26,8 +26,9 @@
     };
   });
   // keep the menu on screen
-  const left = $derived(Math.min(menu.x, window.innerWidth - 190));
-  const top = $derived(Math.min(menu.y, window.innerHeight - 24 * menu.items.length - 12));
+  const left = $derived(Math.max(4, Math.min(menu.x, window.innerWidth - 190)));
+  const rowHeight = matchMedia('(pointer: coarse)').matches ? 48 : 24;
+  const top = $derived(Math.max(4, Math.min(menu.y, window.innerHeight - rowHeight * menu.items.length - 12)));
 </script>
 
 {#if menu.open}
@@ -75,5 +76,8 @@
   button:disabled {
     color: var(--text-faint);
     cursor: default;
+  }
+  @media (pointer: coarse) {
+    button { min-height: 44px; }
   }
 </style>

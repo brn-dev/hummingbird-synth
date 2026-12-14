@@ -26,6 +26,8 @@ export interface Workspace {
   name: string;
   layouts: Record<Layout, Arrangement>;
   keyboard: KeyboardSize;
+  mobileKeys?: boolean;
+  mobileSplit?: boolean;
   dock: Dock;
   dockHeight: number;
   wave: '2d' | '3d';
@@ -146,6 +148,8 @@ export function decodeWorkspaces(raw: unknown): WorkspaceData {
     seen.add(id);
     const ws = workspace(id, label(item.name) || 'Workspace', ['a', 'filter1', 'pins']);
     if (item.keyboard === 'compact' || item.keyboard === 'expanded' || item.keyboard === 'hidden') ws.keyboard = item.keyboard;
+    if (typeof item.mobileKeys === 'boolean') ws.mobileKeys = item.mobileKeys;
+    if (typeof item.mobileSplit === 'boolean') ws.mobileSplit = item.mobileSplit;
     if (item.dock === 'expanded' || item.dock === 'hidden') ws.dock = item.dock;
     if (typeof item.dockHeight === 'number' && Number.isFinite(item.dockHeight)) ws.dockHeight = Math.max(20, Math.min(55, item.dockHeight));
     if (item.wave === '3d') ws.wave = '3d';
