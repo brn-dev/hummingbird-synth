@@ -127,7 +127,7 @@ export class Link {
   private tempoTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly subs = new Set<() => void>();
 
-  constructor(private readonly synth: Synth) {
+  constructor(private readonly synth: Synth, listen = true) {
     this.name = readName() || defaultName(this.id);
     try {
       this.nudge = Math.max(-MAX_NUDGE_MS, Math.min(MAX_NUDGE_MS, Number(sessionStorage.getItem(NUDGE_KEY)) || 0));
@@ -136,7 +136,7 @@ export class Link {
     }
     // closing (or reloading) the page says goodbye, so the others don't wait for it to go quiet;
     // back from the back/forward cache, it joins again
-    if (typeof window !== 'undefined') {
+    if (listen && typeof window !== 'undefined') {
       window.addEventListener('pagehide', () => {
         if (this.group) this.leave();
       });

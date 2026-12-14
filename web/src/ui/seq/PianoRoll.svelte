@@ -13,13 +13,18 @@
   import { getContext, onMount } from 'svelte';
   import { TEL } from '../../gen/protocol';
   import type { Synth } from '../../synth';
-  import type { ClipNote } from '../../state/seq';
+  import type { ClipNote, ClipStore } from '../../state/seq';
   import { fitCanvas, onFrame } from '../frame';
   import { adaptiveControls } from '../adaptive/instrument.svelte';
   import { ScrollGesture } from '../touch-gesture';
 
-  let { slot, grid = 0.25, color = 'var(--macro)' }: { slot: number; grid?: number; color?: string } = $props();
+  let { slot, grid = 0.25, color = 'var(--macro)', source, preview, position, beatWindow }: {
+    slot: number; grid?: number; color?: string; source?: ClipStore;
+    preview?: (note: number, velocity: number) => void; position?: () => number;
+    beatWindow?: { start: number; length: number };
+  } = $props();
   const synth = getContext<Synth>('synth');
+  const store = $derived(source ?? synth.clips);
   const adaptive = adaptiveControls();
   const gesture = new ScrollGesture();
   let canvas = $state<HTMLCanvasElement>();
@@ -39,7 +44,7 @@
   let velocity = $state(0.8);
   const high = $derived(low + rows - 1);
   const fit = (s: number) => {
-    const keys = synth.clips.clips[s].notes.map((n) => n.key);
+    const keys = store.clips[s].notes.map((n) => n.key);
     const [lo, hi] = keys.length ? [Math.min(...keys), Math.max(...keys)] : [60, 60];
     rows = Math.max(19, Math.min(49, hi - lo + 7));
     low = Math.max(0, Math.min(128 - rows, Math.round((lo + hi) / 2 - (rows - 1) / 2)));
@@ -48,18 +53,17 @@
   onMount(() => {
     const resize = new ResizeObserver(draw);
     if (canvas) resize.observe(canvas);
-    const off = synth.clips.subscribe((s) => {
+    const off = store.subscribe((s) => {
       if (s !== slot) return;
       // notes arriving in an empty view (an import, say): go to them
-      const c = synth.clips.clips[s];
+      const c = store.clips[s];
       if (selection.size) selection = new Set([...selection].filter((n) => c.notes.includes(n)));
       if (c.notes.length && !c.notes.some((n) => n.key >= low && n.key <= high)) fit(s);
       version++;
     });
     let pos = -1;
     const offF = onFrame(() => {
-      const t = synth.host?.tel;
-      const p = t && t[TEL.clipPlaying] === slot ? t[TEL.clipPos] : -1;
+      const p = playhead();
       if (p !== pos) {
         pos = p;
         draw();
@@ -82,12 +86,29 @@
     void selection;
     void zoomed;
     void page;
+    void beatWindow;
     draw();
   });
 
-  const clip = () => synth.clips.clips[slot];
-  const span = () => clip().length / (zoomed ? 2 : 1);
-  const origin = () => (zoomed ? page : 0) * span();
+  const clip = () => store.clips[slot];
+  const span = () => beatWindow?.length ?? clip().length / (zoomed ? 2 : 1);
+  const origin = () => beatWindow?.start ?? (zoomed ? page : 0) * span();
+
+  function playhead(): number {
+    if (position) return position();
+    const t = synth.host?.tel;
+    return t && t[TEL.clipPlaying] === slot ? t[TEL.clipPos] : -1;
+  }
+
+  function audition(note: number, velocity: number) {
+    if (preview) return preview(note, velocity);
+    const id = synth.noteOn(note, velocity);
+    setTimeout(() => synth.releaseNote(id), 150);
+  }
+
+  function commit() {
+    if (!source) synth.history.commit();
+  }
 
   function draw(): void {
     const c = canvas;
@@ -127,10 +148,10 @@
         g.strokeRect(X(n.start) + dpr, Y(n.key) + dpr, Math.max(2 * dpr, X(n.start + n.length) - X(n.start) - 2 * dpr), kh - 2 * dpr);
       }
     }
-    const t = synth.host?.tel;
-    if (t && t[TEL.clipPlaying] === slot) {
+    const p = playhead();
+    if (p >= 0) {
       g.fillStyle = '#fff';
-      g.fillRect(X(t[TEL.clipPos]), 0, dpr, h);
+      g.fillRect(X(p), 0, dpr, h);
     }
     if (focused && cursor.key >= low && cursor.key <= high) {
       g.strokeStyle = '#fff';
@@ -163,7 +184,7 @@
     const p = at(e);
     const i = hit(p);
     if (mode === 'erase' || (i >= 0 && e.altKey)) {
-      if (i >= 0) synth.clips.edit(slot, (c) => c.notes.splice(i, 1));
+      if (i >= 0) store.edit(slot, (c) => c.notes.splice(i, 1));
       return;
     }
     if (adaptive && mode === 'select') {
@@ -183,10 +204,9 @@
     } else {
       const start = Math.max(0, Math.floor(p.beat / grid) * grid);
       if (start >= clip().length) return;
-      synth.clips.edit(slot, (c) => c.notes.push({ start, length: grid, key: p.key, velocity, chance: 1, bend: 0 }));
+      store.edit(slot, (c) => c.notes.push({ start, length: grid, key: p.key, velocity, chance: 1, bend: 0 }));
       drag = { i: clip().notes.length - 1, pointer: e.pointerId, mode: 'size', dBeat: 0, orig: { ...clip().notes[clip().notes.length - 1] }, group: [] };
-      const id = synth.noteOn(p.key, velocity);
-      setTimeout(() => synth.releaseNote(id), 150);
+      audition(p.key, velocity);
     }
   }
   function onpointermove(e: PointerEvent): void {
@@ -195,7 +215,7 @@
     if (!drag || e.pointerId !== drag.pointer || !canvas!.hasPointerCapture(e.pointerId)) return;
     const p = at(e);
     const d = drag;
-    synth.clips.edit(slot, (c) => {
+    store.edit(slot, (c) => {
       const n = c.notes[d.i];
       if (!n) return;
       if (d.mode === 'move') {
@@ -213,35 +233,40 @@
   function ondblclick(e: MouseEvent): void {
     if (adaptive) return;
     const i = hit(at(e));
-    if (i >= 0) synth.clips.edit(slot, (c) => c.notes.splice(i, 1));
+    if (i >= 0) store.edit(slot, (c) => c.notes.splice(i, 1));
   }
   function end(e: PointerEvent) {
     const tap = gesture.finish(e);
     if (tap && mode !== 'scroll') editAt(tap, false);
     if (drag?.pointer !== e.pointerId) return;
     drag = null;
-    synth.history.commit();
+    commit();
   }
   function paste(notes: ClipNote[], offset: number) {
     if (!notes.length) return;
-    synth.clips.edit(slot, (c) => {
+    store.edit(slot, (c) => {
       const added = notes.flatMap((note) => note.start + offset >= c.length ? [] : [{ ...note, start: Math.max(0, note.start + offset) }]);
       c.notes.push(...added);
       selection = new Set(added);
     });
-    synth.history.commit();
+    commit();
   }
   function updateSelection(change: (n: ClipNote) => void) {
-    synth.clips.edit(slot, (c) => c.notes.forEach((n) => { if (selection.has(n)) change(n); }));
-    synth.history.commit();
+    store.edit(slot, (c) => c.notes.forEach((n) => { if (selection.has(n)) change(n); }));
+    commit();
   }
   const under = () => clip().notes.findIndex((n) => n.key === cursor.key && cursor.beat >= n.start - 1e-9 && cursor.beat < n.start + n.length - 1e-9);
   const noteName = (k: number) => `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][k % 12]}${Math.floor(k / 12) - 1}`;
   function onkeydown(e: KeyboardEvent): void {
     const len = clip().length;
+    if (beatWindow && (cursor.beat < beatWindow.start || cursor.beat >= beatWindow.start + beatWindow.length)) {
+      cursor = { ...cursor, beat: beatWindow.start };
+    }
     const i = under();
     const move = (beat: number, key: number) => {
-      cursor = { beat: Math.max(0, Math.min(len - grid, beat)), key: Math.max(0, Math.min(127, key)) };
+      const start = beatWindow?.start ?? 0;
+      const end = beatWindow ? beatWindow.start + beatWindow.length : len;
+      cursor = { beat: Math.max(start, Math.min(end - grid, beat)), key: Math.max(0, Math.min(127, key)) };
       if (cursor.key < low) low = cursor.key;
       if (cursor.key > high) low = Math.min(128 - rows, cursor.key - rows + 1);
     };
@@ -249,7 +274,7 @@
       case 'ArrowLeft':
       case 'ArrowRight': {
         const d = e.key === 'ArrowLeft' ? -grid : grid;
-        if (e.shiftKey && i >= 0) synth.clips.edit(slot, (c) => (c.notes[i].length = Math.max(grid, Math.min(len - c.notes[i].start, c.notes[i].length + d))));
+        if (e.shiftKey && i >= 0) store.edit(slot, (c) => (c.notes[i].length = Math.max(grid, Math.min(len - c.notes[i].start, c.notes[i].length + d))));
         else move(cursor.beat + d, cursor.key);
         break;
       }
@@ -259,17 +284,15 @@
         break;
       case 'Enter':
       case ' ':
-        if (i >= 0) synth.clips.edit(slot, (c) => c.notes.splice(i, 1));
+        if (i >= 0) store.edit(slot, (c) => c.notes.splice(i, 1));
         else {
-          synth.clips.edit(slot, (c) => c.notes.push({ start: cursor.beat, length: grid, key: cursor.key, velocity: 0.8, chance: 1, bend: 0 }));
-          synth.noteOn(cursor.key, 0.8);
-          const k = cursor.key;
-          setTimeout(() => synth.noteOff(k), 150);
+          store.edit(slot, (c) => c.notes.push({ start: cursor.beat, length: grid, key: cursor.key, velocity: 0.8, chance: 1, bend: 0 }));
+          audition(cursor.key, 0.8);
         }
         break;
       case 'Delete':
       case 'Backspace':
-        if (i >= 0) synth.clips.edit(slot, (c) => c.notes.splice(i, 1));
+        if (i >= 0) store.edit(slot, (c) => c.notes.splice(i, 1));
         break;
       default:
         return;
@@ -290,7 +313,7 @@
     e.preventDefault();
     const i = hit(at(e));
     if (i >= 0) {
-      synth.clips.edit(slot, (c) => (c.notes[i].velocity = Math.min(1, Math.max(0.05, c.notes[i].velocity - e.deltaY / 1000))));
+      store.edit(slot, (c) => (c.notes[i].velocity = Math.min(1, Math.max(0.05, c.notes[i].velocity - e.deltaY / 1000))));
       return;
     }
     scrolled += e.deltaY;
@@ -320,8 +343,8 @@
       {/each}
       <button onclick={() => low = Math.min(128 - rows, low + 12)} aria-label="Scroll piano roll up an octave">↑</button>
       <button onclick={() => low = Math.max(0, low - 12)} aria-label="Scroll piano roll down an octave">↓</button>
-      <button aria-pressed={zoomed} onclick={() => zoomed = !zoomed}>Zoom</button>
-      {#if zoomed}<button onclick={() => page = 1 - page}>{page ? 'Earlier' : 'Later'}</button>{/if}
+      {#if !beatWindow}<button aria-pressed={zoomed} onclick={() => zoomed = !zoomed}>Zoom</button>{/if}
+      {#if zoomed && !beatWindow}<button onclick={() => page = 1 - page}>{page ? 'Earlier' : 'Later'}</button>{/if}
       <label>Velocity <TouchRange min="0.05" max="1" step="0.01" value={velocity} oninput={(e) => {
         velocity = e.currentTarget.valueAsNumber;
         if (selection.size) updateSelection((note) => note.velocity = velocity);
@@ -329,12 +352,12 @@
       <details>
         <summary>Edit notes</summary>
         <div class="hb-row note-tools">
-          <button onclick={() => synth.history.undo()}>Undo</button><button onclick={() => synth.history.redo()}>Redo</button>
+          {#if !source}<button onclick={() => synth.history.undo()}>Undo</button><button onclick={() => synth.history.redo()}>Redo</button>{/if}
           <button disabled={!selection.size} onclick={() => clipboard = [...selection].map((n) => ({ ...n }))}>Copy</button>
           <button disabled={!clipboard.length} onclick={() => paste(clipboard, origin() - Math.min(...clipboard.map((n) => n.start)))}>Paste</button>
           <button disabled={!selection.size} onclick={() => paste([...selection], grid)}>Duplicate</button>
           <button disabled={!selection.size} onclick={() => updateSelection((n) => n.start = Math.min(clip().length - grid / 4, snap(n.start, false)))}>Quantize</button>
-          <button disabled={!selection.size} onclick={() => synth.clips.edit(slot, (c) => c.notes = c.notes.filter((n) => !selection.has(n)))}>Delete</button>
+          <button disabled={!selection.size} onclick={() => store.edit(slot, (c) => c.notes = c.notes.filter((n) => !selection.has(n)))}>Delete</button>
         </div>
       </details>
     </div>

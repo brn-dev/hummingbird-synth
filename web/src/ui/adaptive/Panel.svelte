@@ -29,6 +29,7 @@
     arp: () => import('../pages/ArpPage.svelte'),
     clip: () => import('../pages/ClipPage.svelte'),
     drums: () => import('../pages/DrumPage.svelte'),
+    arrangement: () => import('../pages/ArrangementPage.svelte'),
     global: () => import('../pages/GlobalPage.svelte'),
   };
   const macros = Array.from({ length: 8 }, (_, i) => `macro.${i + 1}.value` as ParamKey);
@@ -57,7 +58,7 @@
   <VoicingPanel />
 {:else if id === 'pins'}
   <Pins />
-{:else if id === 'effects' || id === 'mix' || id === 'flow' || id === 'clip' || id === 'drums' || id === 'arp' || id === 'global'}
+{:else if id === 'effects' || id === 'mix' || id === 'flow' || id === 'clip' || id === 'drums' || id === 'arrangement' || id === 'arp' || id === 'global'}
   {#await pages[id]() then { default: Page }}<Page />{/await}
 {:else if id === 'matrix'}
   <Routings {onmodule} {onsource} />

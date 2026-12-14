@@ -1,0 +1,270 @@
+<script lang="ts">
+  import { getContext, onMount } from 'svelte';
+  import { BEATS_PER_BAR, MAX_BARS, MAX_CLIP_BARS, MAX_TRACKS, canPlace, lastBar, nameFor, type Placement, type Track } from '../../arrangement/project';
+  import { Timeline } from '../../arrangement/timeline';
+  import type { Entry } from '../../state/library';
+  import { PARAMS, PARAM_ID } from '../../gen/params';
+  import { toPlain } from '../../state/param-math';
+  import ClipEditor from '../arrangement/ClipEditor.svelte';
+  import TouchRange from '../adaptive/TouchRange.svelte';
+  import { onFrame } from '../frame';
+
+  const timeline = getContext<Timeline>(Timeline);
+  const tones = ['var(--osc-a)', 'var(--osc-b)', 'var(--osc-c)', 'var(--env)'];
+  let presets = $state<Entry[]>([]);
+  let width = $state(0);
+  let trackId = $state('');
+  let clipId = $state('');
+  let bar = $state(0);
+  let launchBar = $state(0);
+  let liveBar = $state(-1);
+  let editing = $state(false);
+  let moving = $state(false);
+  let changingSound = $state(false);
+  const count = $derived(width >= 535 ? 8 : 4);
+  const firstBar = $derived(Math.floor(bar / count) * count);
+  const visible = $derived(Array.from({ length: count }, (_, i) => firstBar + i));
+  const track = $derived($timeline.project.tracks.find((entry) => entry.id === trackId) ?? $timeline.project.tracks[0]);
+  const clip = $derived(track.clips.find((entry) => entry.id === clipId));
+  const userPresets = $derived(presets.filter((entry) => !entry.factory));
+  const factoryPresets = $derived(presets.filter((entry) => entry.factory));
+  const endBar = $derived(lastBar($timeline.project));
+
+  $effect(() => { if (launchBar >= endBar) launchBar = endBar - 1; });
+
+  onMount(() => {
+    let active = true;
+    void timeline.selectMonitor(track.id).catch((e) => timeline.report(e.message));
+    let offLibrary: (() => void) | undefined;
+    void timeline.primary.openLibrary().then((lib) => {
+      if (!active) return;
+      const read = () => presets = lib.entries.sort((a, b) => a.patch.meta.name.localeCompare(b.patch.meta.name));
+      read();
+      offLibrary = lib.subscribe(read);
+    }).catch((e) => timeline.report(e.message));
+    const offFrame = onFrame(() => liveBar = Math.floor(timeline.beat() / BEATS_PER_BAR));
+    return () => {
+      active = false;
+      offLibrary?.();
+      offFrame();
+      timeline.clearMonitor();
+      timeline.flush();
+    };
+  });
+
+  $effect(() => {
+    if ($timeline.project.tracks.some((entry) => entry.id === trackId)) return;
+    trackId = $timeline.project.tracks[0].id;
+    clipId = '';
+    editing = false;
+    moving = false;
+  });
+
+  function choose(entry: Track) {
+    trackId = entry.id;
+    clipId = '';
+    editing = false;
+    moving = false;
+    void timeline.selectMonitor(entry.id).catch((e) => timeline.report(e.message));
+  }
+
+  function chooseBar(entry: Track, at: number, found?: Placement) {
+    if (moving && clip) {
+      const moved = clip.id;
+      if (!timeline.move(track.id, clip, entry.id, at)) return timeline.report('Choose an empty space long enough for the clip.');
+      if (track.id !== entry.id) choose(entry);
+      clipId = moved;
+      bar = at;
+      moving = false;
+      return;
+    }
+    if (track.id !== entry.id) choose(entry);
+    clipId = found?.id ?? '';
+    bar = at;
+  }
+
+  function addClip(fromSynth = false) {
+    let length = 1;
+    let notes: Placement['notes'] = [];
+    if (fromSynth) {
+      const param = PARAMS[PARAM_ID['clip.slot']];
+      const slot = Math.round(toPlain(param, timeline.primary.bank.get(param.id))) - 1;
+      const existing = timeline.primary.clips.clips[slot];
+      length = Math.ceil(existing.length / BEATS_PER_BAR);
+      if (length > MAX_CLIP_BARS) return timeline.report(`Choose a synth clip of up to ${MAX_CLIP_BARS} bars.`);
+      notes = existing.notes;
+    }
+    const created = timeline.addClip(track.id, bar, length, notes);
+    if (!created) return timeline.report('There is not enough room for the clip.');
+    clipId = created.id;
+    editing = true;
+  }
+
+  function duplicate() {
+    if (!clip) return;
+    const added = timeline.duplicate(track.id, clip);
+    if (!added) return timeline.report('There is no room after this clip.');
+    clipId = added.id;
+    bar = added.start;
+  }
+
+  async function changeSound(preset?: string) {
+    changingSound = true;
+    try { await timeline.setSound(track.id, preset); }
+    catch (e) { timeline.report(String((e as Error).message)); }
+    finally { changingSound = false; }
+  }
+
+  function slide(direction: number) {
+    bar = Math.max(0, Math.min(MAX_BARS - 1, firstBar + direction * count));
+    if (!moving) clipId = '';
+  }
+</script>
+
+<section class="panel arrangement" aria-label="Arrangement" bind:clientWidth={width}>
+  <div class="hb-row controls" role="group" aria-label="Arrangement playback">
+    <button class="play" onclick={() => $timeline.status === 'idle' ? void timeline.play(launchBar) : timeline.stop()}>
+      {$timeline.status === 'playing' ? 'Stop arrangement' : $timeline.status === 'starting' ? 'Cancel start' : 'Play arrangement'}
+    </button>
+    <label>BPM
+      <input type="number" aria-label="Arrangement tempo" min="20" max="300" step="1" value={$timeline.project.bpm}
+        onchange={(e) => timeline.setTempo(e.currentTarget.valueAsNumber)} />
+    </label>
+    <button aria-pressed={$timeline.project.loop} onclick={() => timeline.toggleLoop()}>Loop</button>
+  </div>
+  {#if $timeline.message}<p class="feedback" role="status">{$timeline.message}</p>{/if}
+
+  {#if editing && clip}
+    {#key clip.id}
+      <ClipEditor {timeline} trackId={track.id} {clip} close={() => { editing = false; bar = clip!.start; }} />
+    {/key}
+    <button class="undo" disabled={!$timeline.canUndo} onclick={() => timeline.undoLast()}>Undo</button>
+  {:else}
+    <div class="timeline-tools">
+      <button disabled={$timeline.project.tracks.length >= MAX_TRACKS} onclick={() => {
+        const key = timeline.addTrack();
+        const entry = key && timeline.track(key);
+        if (entry) choose(entry);
+      }}>Add track</button>
+      <div class="hb-row pages" aria-label="Visible timeline bars">
+        <button aria-label="Previous timeline bars" disabled={firstBar === 0} onclick={() => slide(-1)}>‹</button>
+        <span>Bars {firstBar + 1}–{firstBar + count}</span>
+        <button aria-label="Next timeline bars" disabled={firstBar + count >= MAX_BARS} onclick={() => slide(1)}>›</button>
+      </div>
+      <button disabled={!$timeline.canUndo} onclick={() => { moving = false; timeline.undoLast(); }}>Undo</button>
+    </div>
+
+    <div class="timeline-grid" style:--bars={count}>
+      <span class="track-heading">Tracks</span>
+      {#each visible as at (at)}
+        <button class="ruler" class:live={at === liveBar} aria-label={`Play from bar ${at + 1}`}
+          aria-pressed={launchBar === at} disabled={at >= endBar} onclick={() => launchBar = at}>{at + 1}</button>
+      {/each}
+      {#each $timeline.project.tracks as entry, index (entry.id)}
+        <button class="track" style:--track-color={tones[index]} aria-pressed={track.id === entry.id} onclick={() => choose(entry)}
+          aria-label={`Select ${entry.name}`}>
+          <strong>{entry.name}</strong>
+          <small>{entry.mute ? 'Muted' : entry.sound.name}</small>
+        </button>
+        {#each visible as at (at)}
+          {@const found = entry.clips.find((c) => at >= c.start && at < c.start + c.bars)}
+          {#if !found || at === Math.max(found.start, firstBar)}
+            {@const span = found ? Math.min(found.start + found.bars, firstBar + count) - at : 1}
+            {@const picked = track.id === entry.id && (found ? found.id === clipId : !clip && at === bar)}
+            <button class="cell" class:placement={!!found} class:live={!found && at === liveBar}
+              style:grid-column={`span ${span}`} style:--track-color={tones[index]} aria-pressed={picked}
+              aria-label={found ? `${entry.name}, ${found.name}, bar ${found.start + 1}` : `${entry.name}, empty bar ${at + 1}`}
+              onclick={() => chooseBar(entry, at, found)}>
+              {#if found}<span>{found.name}</span>
+              {:else if picked}<span>+</span>{/if}
+            </button>
+          {/if}
+        {/each}
+      {/each}
+    </div>
+
+    <div class="hb-row clip-actions">
+      {#if moving}
+        <span role="status">Tap an empty bar to move the clip.</span>
+        <button onclick={() => moving = false}>Cancel move</button>
+      {:else if clip}
+        <button onclick={() => editing = true}>Edit notes</button>
+        <button onclick={() => moving = true}>Move clip</button>
+        <button onclick={duplicate}>Duplicate</button>
+        <button onclick={() => { timeline.removeClip(track.id, clip!.id); clipId = ''; }}>Delete clip</button>
+      {:else}
+        <button disabled={!canPlace(track, bar, 1)} onclick={() => addClip()}>New clip</button>
+        <button disabled={!canPlace(track, bar, 1)} onclick={() => addClip(true)}>Copy synth clip</button>
+      {/if}
+    </div>
+
+    <details class="track-settings" open>
+      <summary>{track.name} settings</summary>
+      <div class="hb-row sound-row">
+        <label>Sound
+          <select aria-label="Track sound" value={track.sound.preset} disabled={changingSound} onchange={(e) => void changeSound(e.currentTarget.value)}>
+            {#if !track.sound.preset}<option value="">{track.sound.name}</option>{/if}
+            {#if userPresets.length}<optgroup label="Your presets">
+              {#each userPresets as entry (entry.id)}<option value={entry.id}>{entry.patch.meta.name}</option>{/each}
+            </optgroup>{/if}
+            <optgroup label="Factory presets">
+              {#each factoryPresets as entry (entry.id)}<option value={entry.id}>{entry.patch.meta.name}</option>{/each}
+            </optgroup>
+          </select>
+        </label>
+        <button disabled={changingSound} onclick={() => void changeSound()}>Use current sound</button>
+      </div>
+      <div class="hb-row mixer">
+        <button aria-pressed={track.mute} onclick={() => timeline.mix(track.id, { mute: !track.mute })}>Mute</button>
+        <label>Level
+          <TouchRange aria-label="Track level" min="0" max="1" step="0.01" value={track.volume}
+            oninput={(e) => timeline.mix(track.id, { volume: e.currentTarget.valueAsNumber })} />
+        </label>
+        <button onclick={() => void timeline.audition(track.id, 48).catch((e) => timeline.report(e.message))}>Audition sound</button>
+      </div>
+      <div class="hb-row track-name">
+        <label>Name <input aria-label="Track name" value={track.name} maxlength="40"
+          onchange={(e) => timeline.mix(track.id, { name: nameFor(e.currentTarget.value, track.name) })} /></label>
+        <button disabled={$timeline.project.tracks.length <= 1} onclick={() => timeline.removeTrack(track.id)}>Remove track</button>
+      </div>
+    </details>
+  {/if}
+</section>
+
+<style>
+  .arrangement { display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .controls, .clip-actions, .sound-row, .mixer, .track-name { flex-wrap: wrap; }
+  .play { color: var(--accent); }
+  label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; }
+  input[type='number'] { width: 61px; }
+  .feedback { font-size: 12px; color: var(--filter); margin: 0; }
+  .timeline-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; }
+  .pages { flex-wrap: nowrap; gap: 3px; font-size: 11px; }
+  .pages button { min-width: 24px; padding-inline: 5px; }
+  .timeline-grid {
+    display: grid; gap: 3px;
+    grid-template-columns: minmax(75px, 1.3fr) repeat(var(--bars), minmax(0, 1fr));
+  }
+  .track-heading { align-self: center; padding-inline-start: 5px; color: var(--text-dim); font-size: 11px; }
+  .arrangement .ruler { padding: 2px; min-height: 28px; font: 11px var(--font-num); }
+  .arrangement .live { box-shadow: inset 0 -3px var(--env); }
+  .arrangement .track {
+    padding: 4px 5px; text-align: left; min-height: 52px;
+    border-inline-start: 3px solid var(--track-color);
+  }
+  .track strong, .track small, .cell span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .track strong { font-size: 11px; }
+  .track small { font-size: 10px; color: var(--text-dim); }
+  .arrangement .cell { min-width: 0; padding: 3px; border-radius: 3px; background: var(--glass); touch-action: pan-y pinch-zoom; }
+  .arrangement .cell.placement { background: color-mix(in srgb, var(--track-color) 25%, var(--panel)); text-align: left; font-size: 11px; }
+  .arrangement .cell[aria-pressed='true'] { outline: 1px solid var(--track-color); outline-offset: -2px; }
+  .arrangement .placement[aria-pressed='true'] { color: var(--text); background: color-mix(in srgb, var(--track-color) 48%, var(--panel)); }
+  .clip-actions span { color: var(--text-dim); font-size: 12px; }
+  .track-settings { border-top: 1px solid var(--line); padding-block-start: 4px; }
+  .track-settings summary { cursor: pointer; margin-block: 4px; }
+  .sound-row, .mixer, .track-name { margin-block: 6px; }
+  .sound-row select { width: min(41vw, 215px); }
+  .mixer :global(.hb-touch-range) { width: 90px; }
+  .track-name input { width: min(36vw, 155px); }
+  .undo { justify-self: start; }
+</style>

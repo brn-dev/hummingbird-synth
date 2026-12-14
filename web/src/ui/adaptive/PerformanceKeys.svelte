@@ -8,8 +8,8 @@
   import type { KeyboardSize } from './workspaces';
   import { adaptiveControls } from './instrument.svelte';
 
-  const { synth, size, compact, handheld, onsize }: {
-    synth: Synth; size: KeyboardSize; compact: boolean; handheld: boolean; onsize: (size: KeyboardSize) => void;
+  const { synth, size, compact, handheld, onsize, midi = true }: {
+    synth: Synth; size: KeyboardSize; compact: boolean; handheld: boolean; onsize: (size: KeyboardSize) => void; midi?: boolean;
   } = $props();
   const adaptive = adaptiveControls();
   const notes = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -70,7 +70,7 @@
           <label><input type="checkbox" bind:checked={dynamic} /> Position-based velocity</label>
           <label><input type="checkbox" bind:checked={showWheels} /> Pitch and mod wheels</label>
           {#if handheld}<label><input type="checkbox" bind:checked={sustain} /> Sustain</label>{/if}
-          <MidiButton {synth} />
+          {#if midi}<MidiButton {synth} />{/if}
           <label>Latch mode <select bind:value={latch}><option value="off">Off</option><option value="note">Note latch</option><option value="chord">Chord latch</option></select></label>
           <label>Scale <select bind:value={mode}><option value="off">Off</option><option value="major">Major</option><option value="minor">Minor</option></select></label>
           {#if scale}

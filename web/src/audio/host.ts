@@ -15,6 +15,28 @@ export interface HostEvents {
   onFatal?(msg: string): void;
 }
 
+export interface SharedOutput {
+  ctx: AudioContext;
+  destination: AudioNode;
+}
+
+const engineModules = new WeakMap<AudioContext, Promise<ArrayBuffer>>();
+
+function installEngine(ctx: AudioContext): Promise<ArrayBuffer> {
+  const cached = engineModules.get(ctx);
+  if (cached) return cached;
+  const installed = Promise.all([
+    fetch(engineUrl).then((r) => {
+      if (!r.ok) throw new Error(`engine.wasm: HTTP ${r.status}`);
+      return r.arrayBuffer();
+    }),
+    ctx.audioWorklet.addModule(processorUrl),
+  ]).then(([wasm]) => wasm);
+  engineModules.set(ctx, installed);
+  void installed.catch(() => engineModules.delete(ctx));
+  return installed;
+}
+
 export class EngineHost {
   readonly taps = new TapStore();
   /** Latest telemetry (see TEL). */
@@ -67,19 +89,14 @@ export class EngineHost {
     this.post({ t: 'pool', bufs }, bufs);
   }
 
-  static async create(events: HostEvents = {}): Promise<EngineHost> {
+  static async create(events: HostEvents = {}, shared?: SharedOutput): Promise<EngineHost> {
     if (!window.isSecureContext) throw new Error('audio needs a secure page (https or localhost)');
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    const ctx = shared?.ctx ?? new AudioContext({ latencyHint: 'interactive' });
+    let node: AudioWorkletNode | undefined;
     try {
       if (!ctx.audioWorklet) throw new Error('this browser has no AudioWorklet support');
-      const [wasm] = await Promise.all([
-        fetch(engineUrl).then((r) => {
-          if (!r.ok) throw new Error(`engine.wasm: HTTP ${r.status}`);
-          return r.arrayBuffer();
-        }),
-        ctx.audioWorklet.addModule(processorUrl),
-      ]);
-      const node = new AudioWorkletNode(ctx, 'wt-engine', {
+      const wasm = await installEngine(ctx);
+      node = new AudioWorkletNode(ctx, 'wt-engine', {
         numberOfInputs: 0,
         numberOfOutputs: 1,
         outputChannelCount: [2],
@@ -87,12 +104,19 @@ export class EngineHost {
       });
       const host = new EngineHost(ctx, node, events);
       await host.ready;
-      node.connect(ctx.destination);
+      node.connect(shared?.destination ?? ctx.destination);
       return host;
     } catch (error) {
-      await ctx.close().catch(() => {});
+      node?.port.close();
+      if (!shared) await ctx.close().catch(() => {});
       throw error;
     }
+  }
+
+  disconnect(): void {
+    this.node.disconnect();
+    this.node.port.close();
+    this.listeners.clear();
   }
 
   private post(msg: ToWorklet, transfer: Transferable[] = []): void {

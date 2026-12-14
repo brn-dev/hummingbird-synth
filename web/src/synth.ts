@@ -4,7 +4,7 @@
 
 import { PARAMS, PARAM_ID, type ParamKey } from './gen/params';
 import { DEBUG, TEL, TEL_COUNT, TAP, type CmdWriter, type TapName } from './gen/protocol';
-import { EngineHost } from './audio/host';
+import { EngineHost, type SharedOutput } from './audio/host';
 import { DrumSessionState } from './drums/session';
 import { BLOCK_FRAMES, BLOCK_MAX_TAPS } from './audio/block';
 import { toNorm, toPlain } from './state/param-math';
@@ -142,15 +142,18 @@ export class Synth implements MidiSink {
   private readonly patchSavedSubs = new Set<(before: string, after: string) => void>();
   private readonly wheelSubs = new Set<() => void>();
   private opening: Promise<Library> | null = null;
+  private clipSuppressed = false;
+  private unfollowContext: (() => void) | null = null;
+  private disposed = false;
 
-  constructor() {
+  constructor(private readonly sharedOutput?: SharedOutput) {
     this.target = { bank: this.bank, matrix: this.matrix, lfo: this.lfo, remap: this.remap, fx: this.fx, arp: this.arp, clips: this.clips };
     this.history = new History(this.target);
     this.bank.onAny((id, v) => {
       const frame = this.paramFrame;
-      this.host?.send((w) => w.setParam(frame, id, v));
+      this.host?.send((w) => w.setParam(frame, id, this.clipSuppressed && id === PARAM_ID['clip.enable'] ? 0 : v));
     });
-    this.link = new Link(this);
+    this.link = new Link(this, !sharedOutput);
     const mpeOn = () => {
       const on = this.bank.get(PARAM_ID['voice.mpe']) >= 0.5;
       if (on !== this.mpe.on) this.mpe.reset();
@@ -226,6 +229,7 @@ export class Synth implements MidiSink {
 
   /** Load the engine. Safe to call more than once. */
   start(): Promise<void> {
+    if (this.disposed) return Promise.reject(new Error('This instrument was removed'));
     if (this.starting) return this.starting;
     this.setStatus('starting');
     this.starting = (async () => {
@@ -237,15 +241,21 @@ export class Synth implements MidiSink {
             this.setStatus('error');
             if (this.host) {
               this.link.leave();
-              void this.host.ctx.close().catch(() => {});
+              this.unfollowContext?.();
+              this.host.disconnect();
+              if (!this.sharedOutput) void this.host.ctx.close().catch(() => {});
               this.host = null;
               this.drums.attach(null);
               this.starting = null;
             }
           },
-        });
+        }, this.sharedOutput);
+        if (this.disposed) {
+          host.disconnect();
+          return;
+        }
         this.host = host;
-        this.drums.attach(host);
+        if (!this.sharedOutput) this.drums.attach(host);
         this.tables.attach(host);
         this.noise.attach(host);
         this.ir.attach(host, host.ctx.sampleRate);
@@ -262,9 +272,10 @@ export class Synth implements MidiSink {
           if (this.status !== 'error') this.setStatus(host.ctx.state === 'running' ? 'running' : 'suspended');
         };
         host.ctx.addEventListener('statechange', follow);
+        this.unfollowContext = () => host.ctx.removeEventListener('statechange', follow);
         this.resync();
         this.guardTimer ??= setInterval(() => this.checkLoad(), 250);
-        this.link.join();
+        if (!this.sharedOutput) this.link.join();
         if (host.ctx.state !== 'running') await host.ctx.resume().catch(() => {});
         follow();
         // every oscillator starts on the factory saw (the engine's built-in
@@ -281,6 +292,16 @@ export class Synth implements MidiSink {
       }
     })();
     return this.starting;
+  }
+
+  /** Release a project track without closing the audio context it shares. */
+  disposeTrack(): void {
+    if (!this.sharedOutput) return;
+    this.disposed = true;
+    this.unfollowContext?.();
+    if (this.guardTimer) clearInterval(this.guardTimer);
+    this.host?.disconnect();
+    this.host = null;
   }
 
   /** Four times a second: the CPU guard's reading (the worklet measures the load over the same quarter second). */
@@ -319,7 +340,7 @@ export class Synth implements MidiSink {
     this.pushTaps();
     host.send((w) => {
       const v = this.bank.values;
-      for (let id = 0; id < v.length; id++) w.setParam(0, id, v[id]);
+      for (let id = 0; id < v.length; id++) w.setParam(0, id, this.clipSuppressed && id === PARAM_ID['clip.enable'] ? 0 : v[id]);
       w.clearMod(0);
       w.setGuard(0, this.guard.level);
     });
@@ -766,6 +787,12 @@ export class Synth implements MidiSink {
   }
 
   // ---------------------------------------------------------- transport
+
+  /** While the arrangement owns playback, leave the synth's clip setting in the patch. */
+  suppressClipPlayback(value: boolean): void {
+    this.clipSuppressed = value;
+    this.host?.send((w) => w.setParam(0, PARAM_ID['clip.enable'], value ? 0 : this.bank.get(PARAM_ID['clip.enable'])));
+  }
   /** Start or stop the transport (clips play while it runs); while linked, for the whole group. */
   transport(play: boolean): void {
     if (this.link.linked) this.link.request({ kind: play ? 'play' : 'stop' });

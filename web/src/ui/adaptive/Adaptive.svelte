@@ -4,6 +4,7 @@
   import { PARAMS, PARAM_ID } from '../../gen/params';
   import { SOURCES } from '../../gen/protocol';
   import type { SynthStatus } from '../../synth';
+  import { Timeline } from '../../arrangement/timeline';
   import { installQwerty } from '../../input/qwerty';
   import { installSpace } from '../../input/space';
   import { SOURCE, type SourceName } from '../../state/matrix';
@@ -34,6 +35,8 @@
   const ui = getContext<AdaptiveState>(AdaptiveState);
   setContext(ADAPTIVE, ui);
   const synth = ui.synth;
+  const project = new Timeline(synth);
+  setContext(Timeline, project);
   const shortcuts: { id: PanelId; title: string; color?: string }[] = [
     { id: 'a', title: 'Osc A', color: 'var(--osc-a)' }, { id: 'b', title: 'Osc B', color: 'var(--osc-b)' },
     { id: 'c', title: 'Osc C', color: 'var(--osc-c)' }, { id: 'filter1', title: 'Filter 1', color: 'var(--filter)' },
@@ -77,6 +80,7 @@
   const visible = $derived(editorView.osc !== null && handheld && (fullScreen || !split) ? ['wavetable'] as PanelId[] :
     focusPanel ? [focusPanel] : editorAdjacent ? [oscPanel(editorView.osc ?? selectedOsc), 'wavetable'] as PanelId[] :
     handheld && !split ? arrangement.panels.slice(0, 1) : arrangement.panels);
+  const keySynth = $derived(visible.includes('arrangement') ? $project.monitor : synth);
   const stacked = $derived(arrangement.axis === 'rows' || (arrangement.axis === 'auto' && width < 720 && height > width * 1.22));
   const activePanel = $derived(arrangement.panels[target] ?? arrangement.panels[0]);
   const selectedSource = $derived(SOURCES[ui.source]);
@@ -128,12 +132,15 @@
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
     window.addEventListener('keydown', escape);
+    window.addEventListener('pagehide', project.flush);
     return () => {
+      project.dispose();
       offs.forEach((f) => f());
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
       window.removeEventListener('keydown', escape);
+      window.removeEventListener('pagehide', project.flush);
     };
   });
 
@@ -223,13 +230,13 @@
     focusPanel = null;
     focusMod = false;
   }
-  function openDrums() {
+  function openSequencer(panel: 'drums' | 'arrangement') {
     editorView.close();
     sampleEditor.close();
     browse.open = false;
     edit = false;
     focusMod = false;
-    focusPanel = 'drums';
+    focusPanel = panel;
     if (handheld) enterFullScreen();
   }
 </script>
@@ -444,10 +451,14 @@
     <div class="hb-play-controls" hidden={handheld && (fullScreen || !playControls)}>
       {#if handheld && playControls}<Transport />{/if}
       <Audition {synth} />
-      <button onclick={openDrums}>Drum sequencer</button>
+      <button onclick={() => openSequencer('drums')}>Drum sequencer</button>
+      <button onclick={() => openSequencer('arrangement')}>Arrangement</button>
     </div>
     <div class="hb-key-controls" hidden={handheld && !showKeys}>
-      <PerformanceKeys {synth} size={showKeys ? current.keyboard : 'hidden'} compact={layout === 'compact'} {handheld} onsize={(value) => current.keyboard = value} />
+      {#key keySynth}
+        {#if keySynth}<PerformanceKeys synth={keySynth} midi={keySynth === synth} size={showKeys ? current.keyboard : 'hidden'} compact={layout === 'compact'} {handheld}
+          onsize={(value) => current.keyboard = value} />{/if}
+      {/key}
     </div>
     {#if handheld}
       <nav class="hb-drawer-bar" hidden={fullScreen} aria-label="Playing and modulation">
