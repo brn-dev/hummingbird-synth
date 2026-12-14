@@ -497,9 +497,14 @@ export class Synth implements MidiSink {
    * Put the synth in a patch's state. `asset` finds a file's data by hash (the
    * library, or a file's embedded assets). Returns what couldn't be restored.
    */
-  async loadPatch(patch: Patch, asset: (hash: string) => Promise<ArrayBuffer | undefined> = async () => undefined, id = ''): Promise<string[]> {
+  async loadPatch(
+    patch: Patch,
+    asset: (hash: string) => Promise<ArrayBuffer | undefined> = async () => undefined,
+    id = '',
+    { keepTempo = false } = {},
+  ): Promise<string[]> {
     this.allNotesOff();
-    const warnings = applyPatch(this.target, patch);
+    const warnings = applyPatch(this.target, patch, keepTempo);
     this.history.reset();
     this.meta = { ...patch.meta, tags: [...patch.meta.tags] };
     this.presetId = id;
@@ -579,12 +584,12 @@ export class Synth implements MidiSink {
     return (this.opening ??= Library.open().then((lib) => (this.library = lib)));
   }
 
-  /** Load a library preset by id. */
-  async loadEntry(id: string): Promise<string[]> {
+  /** Load a library preset at the current session tempo. */
+  async loadEntry(id: string, { keepTempo = true } = {}): Promise<string[]> {
     const lib = await this.openLibrary();
     const e = lib.entry(id);
     if (!e) return [`there's no preset ${id}`];
-    return this.loadPatch(e.patch, (h) => lib.asset(h), id);
+    return this.loadPatch(e.patch, (h) => lib.asset(h), id, { keepTempo });
   }
 
   /** Save the current state to the library: over the current user preset, or as a new one. */
@@ -738,7 +743,7 @@ export class Synth implements MidiSink {
     this.stopPreview();
     this.transport(false);
     this.setBandlimit(true);
-    await this.loadEntry('factory:Init');
+    await this.loadEntry('factory:Init', { keepTempo: false });
     writeSetting(TAIL_KEY, null);
     await this.saveSession();
     if (this.sessionState === 'on') void (await this.openLibrary()).collectGarbage();
@@ -800,7 +805,7 @@ export class Synth implements MidiSink {
     const a = lib.entry(idA);
     const b = lib.entry(idB);
     if (!a || !b) return [`there's no preset ${a ? idB : idA}`];
-    return this.loadPatch(hybridize(a.patch, b.patch, opt), (h) => lib.asset(h));
+    return this.loadPatch(hybridize(a.patch, b.patch, opt), (h) => lib.asset(h), '', { keepTempo: true });
   }
 
   // ---------------------------------------------------------- transport

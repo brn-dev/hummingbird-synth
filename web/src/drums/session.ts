@@ -3,6 +3,7 @@ import { DRUM_ROWS, KITS, MAX_STEPS, STEPS_PER_BAR, drumSoundOptions, emptyPatte
   type DrumBars, type DrumKit, type DrumPattern } from './catalog';
 
 const STORAGE_KEY = 'hummingbird.drums';
+const SOUNDS_VERSION = 2;
 const clamp = (n: number) => Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
 const initialKit = KITS[0];
 
@@ -23,7 +24,8 @@ function readSession(): DrumSession {
     sounds: [...initialKit.sounds], pattern: kitPattern(initialKit),
   };
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<DrumSession> | null;
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as
+      (Partial<DrumSession> & { soundsVersion?: number }) | null;
     if (!saved) return initial;
     const kit = KITS.find((entry) => entry.id === saved.kitId) ?? initialKit;
     return {
@@ -33,7 +35,8 @@ function readSession(): DrumSession {
       kitId: kit.id,
       sounds: kit.sounds.map((sound, row) => {
         const id = saved.sounds?.[row];
-        return drumSoundOptions[row].some((option) => option.id === id) ? id! : sound;
+        if (!id || ((saved.soundsVersion ?? 1) < SOUNDS_VERSION && id === kit.previousSounds?.[row])) return sound;
+        return drumSoundOptions[row].some((option) => option.id === id) ? id : sound;
       }),
       pattern: Array.isArray(saved.pattern) ? DRUM_ROWS.map((_, row) =>
         Array.from({ length: MAX_STEPS }, (_, step) => clamp(saved.pattern?.[row]?.[step] ?? 0))) : initial.pattern,
@@ -159,7 +162,7 @@ export class DrumSessionState {
 
   private update() {
     this.send();
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data)); } catch { /* storage unavailable */ }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...this.data, soundsVersion: SOUNDS_VERSION })); } catch { /* storage unavailable */ }
     this.publish();
   }
 

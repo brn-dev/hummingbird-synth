@@ -16,6 +16,7 @@ export interface DrumKit {
   id: string;
   name: string;
   sounds: KitSounds;
+  previousSounds?: KitSounds;
   bpm: number;
   hits: readonly (readonly number[])[];
 }
@@ -23,22 +24,26 @@ export interface DrumKit {
 export const KITS: readonly DrumKit[] = [
   {
     id: 'dubstep', name: 'Dubstep', bpm: 140,
-    sounds: ['dist-kick', 'dist-snare', 'dist-clap', 'dist-closed', 'dist-open', 'dist-tom'],
+    sounds: ['impact-kick', 'impact-snare', 'stacked-clap', 'studio-closed', 'studio-half-open', 'dist-tom'],
+    previousSounds: ['dist-kick', 'dist-snare', 'dist-clap', 'dist-closed', 'dist-open', 'dist-tom'],
     hits: [[0, 6, 14, 16, 23, 28], [8, 24], [24], [2, 4, 6, 10, 12, 14, 17, 20, 22, 26, 29, 30, 31], [4, 20], [15, 30]],
   },
   {
     id: 'dnb', name: 'Drum & bass', bpm: 174,
-    sounds: ['dnb-kick', 'dnb-snare', 'dnb-clap', 'dnb-closed', 'dnb-open', 'dnb-tom'],
+    sounds: ['break-kick', 'break-rimshot', 'dnb-clap', 'studio-closed', 'studio-half-open', 'dnb-tom'],
+    previousSounds: ['dnb-kick', 'dnb-snare', 'dnb-clap', 'dnb-closed', 'dnb-open', 'dnb-tom'],
     hits: [[0, 10, 16, 19, 26], [4, 12, 20, 28], [12, 28], [2, 6, 8, 11, 14, 18, 22, 24, 27, 30, 31], [6, 14, 22, 30], [15, 31]],
   },
   {
     id: 'synthwave', name: 'Synthwave', bpm: 108,
-    sounds: ['retro-kick', 'retro-snare', 'retro-clap', 'retro-closed', 'retro-open', 'retro-tom'],
+    sounds: ['tape-kick', 'gated-maple', 'retro-clap', 'retro-closed', 'retro-open', 'retro-tom'],
+    previousSounds: ['retro-kick', 'retro-snare', 'retro-clap', 'retro-closed', 'retro-open', 'retro-tom'],
     hits: [[0, 4, 8, 12, 16, 20, 24, 27, 28], [4, 12, 20, 28], [12, 28], [2, 6, 10, 14, 18, 22, 26, 30], [6, 14, 22], [15, 29, 31]],
   },
   {
     id: 'future', name: 'Future bass', bpm: 150,
-    sounds: ['future-kick', 'future-snare', 'future-clap', 'future-closed', 'future-open', 'future-tom'],
+    sounds: ['sub-punch-kick', 'clap-snare', 'stacked-clap', 'future-closed', 'future-open', 'future-tom'],
+    previousSounds: ['future-kick', 'future-snare', 'future-clap', 'future-closed', 'future-open', 'future-tom'],
     hits: [[0, 7, 12, 16, 22, 27], [8, 24], [8, 24, 30], [2, 4, 6, 10, 13, 14, 18, 20, 22, 26, 29, 30, 31], [12, 28], [15, 31]],
   },
   {
@@ -48,32 +53,46 @@ export const KITS: readonly DrumKit[] = [
   },
   {
     id: 'boom-bap', name: 'Boom bap', bpm: 90,
-    sounds: ['bap-kick', 'bap-snare', 'dnb-clap', 'bap-closed', 'future-open', 'dnb-tom'],
+    sounds: ['dusty-kick', 'muted-maple', 'dnb-clap', 'bap-closed', 'studio-half-open', 'dnb-tom'],
+    previousSounds: ['bap-kick', 'bap-snare', 'dnb-clap', 'bap-closed', 'future-open', 'dnb-tom'],
     hits: [[0, 3, 7, 10, 16, 18, 22, 26, 31], [4, 12, 20, 28], [], [2, 6, 10, 14, 18, 22, 26, 30], [], []],
   },
 ];
 
-const kitSoundNames: readonly KitSounds[] = [
-  ['Distorted', 'Distorted', 'Distorted', 'Distorted', 'Distorted', 'Distorted low tom'],
-  ['DnB punch', 'DnB snap', 'DnB clap', 'DnB closed', 'DnB open', 'DnB FM percussion'],
-  ['Retro punch', 'Gated retro', 'Retro clap', 'Retro closed', 'Retro open', 'Retro low tom'],
-  ['Electronic punch', 'Electronic snare', 'Electronic clap', 'Tight electronic', 'Open electronic', 'Electronic tom'],
-  ['Preview hard', 'Preview crack', '', 'Preview tight', '', ''],
-  ['Boom bap', 'Lo-fi', '', 'Dark closed', '', ''],
+const laneSounds = [
+  {
+    'impact-kick': 'Dubstep impact', 'break-kick': 'Tight breakbeat', 'tape-kick': 'Tape punch',
+    'sub-punch-kick': 'Deep punch', 'dusty-kick': 'Dusty acoustic', 'dist-kick': 'Distorted',
+    'dnb-kick': 'DnB punch', 'retro-kick': 'Retro punch', 'future-kick': 'Electronic punch',
+    'preview-kick': 'Preview hard', 'bap-kick': 'Boom bap', 'x0x-kick': 'Processed X0X',
+    'future-hard-kick': 'Hard electronic',
+  },
+  {
+    'impact-snare': 'Layered Sapele', 'break-rimshot': 'Birch rimshot', 'gated-maple': 'Gated maple',
+    'clap-snare': 'Steel and clap', 'muted-maple': 'Muted maple', 'dist-snare': 'Distorted',
+    'dnb-snare': 'DnB snap', 'retro-snare': 'Gated retro', 'future-snare': 'Electronic snare',
+    'preview-snare': 'Preview crack', 'bap-snare': 'Lo-fi', 'preview-fat-snare': 'Preview fat',
+  },
+  {
+    'stacked-clap': 'Stacked handclap', 'dist-clap': 'Distorted', 'dnb-clap': 'DnB clap',
+    'retro-clap': 'Retro clap', 'future-clap': 'Electronic clap',
+  },
+  {
+    'studio-closed': 'Studio closed', 'dist-closed': 'Distorted', 'dnb-closed': 'DnB closed',
+    'retro-closed': 'Retro closed', 'future-closed': 'Tight electronic',
+    'preview-closed': 'Preview tight', 'bap-closed': 'Dark closed',
+  },
+  {
+    'studio-half-open': 'Studio half-open', 'dist-open': 'Distorted', 'dnb-open': 'DnB open',
+    'retro-open': 'Retro open', 'future-open': 'Open electronic',
+  },
+  {
+    'dist-tom': 'Distorted low tom', 'dnb-tom': 'DnB FM percussion', 'retro-tom': 'Retro low tom',
+    'future-tom': 'Electronic tom',
+  },
 ];
 
-export const drumSoundOptions = DRUM_ROWS.map((_, row) => {
-  const options = new Map<string, string>();
-  KITS.forEach((kit, i) => {
-    if (kitSoundNames[i][row]) options.set(kit.sounds[row], kitSoundNames[i][row]);
-  });
-  if (row === 0) {
-    options.set('x0x-kick', 'Processed X0X');
-    options.set('future-hard-kick', 'Hard electronic');
-  }
-  if (row === 1) options.set('preview-fat-snare', 'Preview fat');
-  return [...options].map(([id, name]) => ({ id, name }));
-});
+export const drumSoundOptions = laneSounds.map((sounds) => Object.entries(sounds).map(([id, name]) => ({ id, name })));
 
 export const MAX_STEPS = 4 * STEPS_PER_BAR;
 

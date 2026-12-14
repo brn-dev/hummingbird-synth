@@ -152,6 +152,13 @@ try {
     console.log('PASS workspace reselection, default-panel recovery, and direct arrangement and drum links');
 
     const context = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
+    await context.addInitScript(() => {
+      const key = 'hummingbird.drums';
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, JSON.stringify({
+        kitId: 'dubstep', bars: 2, sounds: ['dist-kick', 'preview-fat-snare', 'dist-clap', 'dist-closed', 'dist-open', 'dist-tom'],
+      }));
+    });
     const p = await open(context);
     await enable(p);
     const stage = p.locator('.hb-stage');
@@ -481,6 +488,9 @@ try {
     await drummer.waitFor();
     assert.equal(await p.locator('.hb-header').isVisible(), false);
     const kit = drummer.getByLabel('Drum kit', { exact: true });
+    assert.deepEqual(await p.evaluate(() => window.__synth.synth.drums.sounds), [
+      'impact-kick', 'preview-fat-snare', 'stacked-clap', 'studio-closed', 'studio-half-open', 'dist-tom',
+    ]);
     for (const id of ['synthwave', 'future', 'preview', 'boom-bap', 'dubstep', 'dnb']) {
       await kit.selectOption(id);
       assert.equal(await p.evaluate(() => window.__synth.synth.drums.prepare()), true, id);
@@ -518,11 +528,18 @@ try {
       const t = synth.telemetry();
       return synth.playing && t.peakL > 0.02 && t.voicesActive === 0;
     });
+    const tempo = drummer.getByLabel('Drum tempo', { exact: true });
+    await tempo.fill('140');
+    await tempo.press('Tab');
+    await p.evaluate(() => window.__synth.loadPreset('Reese'));
+    assert.equal(await p.evaluate(() => window.__synth.preset().meta.name), 'Reese');
+    assertNear(await p.evaluate(() => window.__synth.getPlain('global.bpm')), 140);
+    assert.equal(await p.evaluate(() => window.__synth.synth.playing), true);
     await button(p, 'Exit full screen').tap();
     assert.equal(await p.evaluate(() => window.__synth.synth.playing && window.__synth.synth.drums.enabled), true);
     await p.getByRole('group', { name: 'Transport', exact: true }).getByRole('button', { name: 'Stop', exact: true }).tap();
     await p.waitForFunction(() => !window.__synth.synth.playing);
-    console.log('PASS all drum kits, custom four-bar pattern, safe touch scrolling and background audio');
+    console.log('PASS new drum hits, legacy sound swap, safe touch scrolling and preset changes during drum playback');
 
     await p.evaluate(() => navigator.serviceWorker.ready);
     const installed = await p.evaluate(async () => {
@@ -547,7 +564,7 @@ try {
     await enable(p);
     await p.evaluate(async () => {
       const drums = window.__synth.synth.drums;
-      if (!await drums.prepare() || drums.bars !== 4 || drums.sounds[0] !== 'x0x-kick' ||
+      if (!await drums.prepare() || drums.bars !== 4 || drums.sounds[0] !== 'x0x-kick' || drums.sounds[1] !== 'break-rimshot' ||
         drums.pattern[0][0] === 0 || drums.pattern[1][56] === 0) throw new Error('The saved drum loop did not load offline');
     });
     await workspace(p, 'design');
@@ -555,13 +572,15 @@ try {
     assert.equal(await p.getByLabel('Osc A source', { exact: true }).count(), 1);
     await button(p, 'Save preset').click();
     await p.getByRole('status').filter({ hasText: 'Saved' }).waitFor();
-    await p.evaluate(() => window.__synth.loadPreset('Reese'));
-    assert.equal(await p.evaluate(() => window.__synth.preset().meta.name), 'Reese');
+    assertNear(await p.evaluate(() => window.__synth.getPlain('global.bpm')), 140);
+    await p.evaluate(() => window.__synth.loadPreset('Init'));
+    assert.equal(await p.evaluate(() => window.__synth.preset().meta.name), 'Init');
+    assertNear(await p.evaluate(() => window.__synth.getPlain('global.bpm')), 140);
     await button(p, 'Browse presets').click();
     await button(p, 'Favorite').click();
     await button(p, 'Favorites').click();
     const list = p.getByRole('listbox', { name: 'Presets' });
-    await list.getByRole('option', { name: /Reese/ }).waitFor();
+    await list.getByRole('option', { name: /Init/ }).waitFor();
     assert.equal(await list.getByRole('option').count(), 1);
     await button(p, 'Recently edited').click();
     await list.getByRole('option', { name: /mine/ }).first().waitFor();

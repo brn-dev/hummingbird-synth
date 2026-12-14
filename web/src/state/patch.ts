@@ -158,10 +158,11 @@ export function capture(t: PatchTarget, meta: PatchMeta = emptyMeta()): Patch {
   };
 }
 
-/** Put the stores in the patch's state (every parameter the patch doesn't set goes to its default). */
-export function applyPatch(t: PatchTarget, patch: Patch): string[] {
+/** Restore patch parameters and their defaults, optionally leaving the session clock alone. */
+export function applyPatch(t: PatchTarget, patch: Patch, keepTempo = false): string[] {
   const warnings: string[] = [];
   for (const p of PARAMS) {
+    if (keepTempo && p.id === PARAM_ID['global.bpm']) continue;
     const v = patch.params[p.key];
     t.bank.set(p.id, v === undefined ? p.def : v);
   }
