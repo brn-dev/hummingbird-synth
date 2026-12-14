@@ -3,6 +3,7 @@ import { DRUM_ROWS } from '../../drums/catalog';
 export interface DrumPlayback {
   enabled: boolean;
   volume: number;
+  laneVolumes: readonly number[];
   steps: number;
   hits: Float32Array;
   sounds: string[];
@@ -16,6 +17,7 @@ interface DrumSample {
 interface Voice {
   sample: DrumSample | null;
   position: number;
+  row: number;
   gain: number;
   audition: boolean;
 }
@@ -28,17 +30,19 @@ const limit = (v: number) => Math.abs(v) <= 0.9 ? v : Math.sign(v) * (0.9 + 0.1 
 export class DrumMixer {
   private readonly samples = new Map<string, DrumSample>();
   private readonly voices: Voice[] = Array.from({ length: 32 }, () => ({
-    sample: null, position: 0, gain: 0, audition: false,
+    sample: null, position: 0, row: 0, gain: 0, audition: false,
   }));
   private playback: DrumPlayback | null = null;
   private previousBeat = -1;
   private nextStep = 0;
   private volume = 0.65;
+  private laneVolumes: readonly number[] = DRUM_ROWS.map(() => 1);
   private steal = 0;
 
   constructor(private readonly sampleRate: number) {}
 
   configure(next: DrumPlayback): void {
+    if (!this.playback) this.laneVolumes = next.laneVolumes;
     if (!next.enabled && this.playback?.enabled) this.stopSequence();
     this.playback = next;
   }
@@ -48,7 +52,7 @@ export class DrumMixer {
   }
 
   preview(id: string, row: number): void {
-    this.hit(id, DRUM_ROWS[row].gain, 0, true);
+    this.hit(id, row, 1, 0, true);
   }
 
   resetClock(): void {
@@ -61,15 +65,16 @@ export class DrumMixer {
     for (const voice of this.voices) if (!voice.audition) voice.sample = null;
   }
 
-  private hit(id: string, gain: number, offset: number, audition: boolean): void {
+  private hit(id: string, row: number, strength: number, offset: number, audition: boolean): void {
     const sample = this.samples.get(id);
-    if (!sample) return;
+    if (!sample || this.playback?.laneVolumes[row] === 0) return;
     let slot = 0;
     while (slot < this.voices.length && this.voices[slot].sample) slot++;
     const voice = this.voices[slot === this.voices.length ? this.steal++ % this.voices.length : slot];
     voice.sample = sample;
     voice.position = -offset;
-    voice.gain = gain;
+    voice.row = row;
+    voice.gain = strength * DRUM_ROWS[row].gain;
     voice.audition = audition;
   }
 
@@ -95,7 +100,7 @@ export class DrumMixer {
             const offset = Math.max(offsetBase, Math.min(n - 1, offsetBase + Math.round(fraction * (n - offsetBase))));
             for (let row = 0; row < DRUM_ROWS.length; row++) {
               const strength = settings.hits[row * settings.steps + step];
-              if (strength > 0) this.hit(settings.sounds[row], strength * DRUM_ROWS[row].gain, offset, false);
+              if (strength > 0) this.hit(settings.sounds[row], row, strength, offset, false);
             }
           }
           this.nextStep++;
@@ -107,16 +112,19 @@ export class DrumMixer {
     }
 
     let mixed = false;
-    const target = settings?.volume ?? this.volume;
-    const slew = (target - this.volume) / left.length;
+    const volume = settings?.volume ?? this.volume;
+    const laneVolumes = settings?.laneVolumes ?? this.laneVolumes;
     for (const voice of this.voices) {
       const s = voice.sample;
       if (!s) continue;
       let at = Math.max(0, -voice.position);
       let pos = Math.max(0, voice.position);
+      const start = this.volume * this.laneVolumes[voice.row] * voice.gain;
+      const end = volume * laneVolumes[voice.row] * voice.gain;
+      const slew = (end - start) / left.length;
       mixed = true;
       for (; at < left.length && pos < s.left.length; at++, pos++) {
-        const gain = (this.volume + at * slew) * voice.gain;
+        const gain = start + at * slew;
         if (right === left) left[at] += (s.left[pos] + s.right[pos]) * 0.5 * gain;
         else {
           left[at] += s.left[pos] * gain;
@@ -126,7 +134,8 @@ export class DrumMixer {
       voice.sample = pos < s.left.length ? s : null;
       voice.position = pos;
     }
-    this.volume = target;
+    this.volume = volume;
+    this.laneVolumes = laneVolumes;
     if (mixed) {
       for (let i = 0; i < left.length; i++) {
         left[i] = limit(left[i]);

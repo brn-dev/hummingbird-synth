@@ -171,8 +171,9 @@
   </div>
 
   <details class="sounds">
-    <summary>Kit sounds</summary>
+    <summary>Kit sounds and levels</summary>
     {#each DRUM_ROWS as track, row (track.name)}
+      {@const percent = `${Math.round($drums.laneVolumes[row] * 100)}%`}
       <div class="sound">
         <label>{track.name}
           <select aria-label={`${track.name} sound`} value={$drums.sounds[row]} onchange={(e) => {
@@ -183,6 +184,12 @@
           </select>
         </label>
         <button aria-label={`Audition ${track.name}`} onclick={() => void audition(row).catch(() => {})}>Preview</button>
+        <label class="lane-volume">
+          <span>Volume</span>
+          <TouchRange aria-label={`${track.name} volume`} aria-valuetext={percent} min="0" max="1" step="0.01"
+            value={$drums.laneVolumes[row]} oninput={(e) => drums.setLaneVolume(row, e.currentTarget.valueAsNumber)} />
+          <span class="level" aria-hidden="true">{percent}</span>
+        </label>
       </div>
     {/each}
     <a class="credits" href={`${import.meta.env.BASE_URL}drums/credits.html`} target="_blank" rel="noreferrer">Sample credits and license</a>
@@ -228,7 +235,10 @@
   .pattern-actions button { min-height: 31px; font-size: 11px; }
   .sounds { padding-inline: 5px; }
   .sounds summary { cursor: pointer; }
-  .sound { display: flex; align-items: end; gap: 7px; padding-block: 4px; }
-  .sound label { display: grid; flex: 1; max-width: 260px; gap: 3px; font-size: 11px; }
+  .sound { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 5px 7px; max-width: 390px; padding-block: 7px; }
+  .sound + .sound { border-block-start: 1px solid var(--line); }
+  .sound label { display: grid; min-width: 0; gap: 3px; font-size: 11px; }
+  .sound .lane-volume { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr) 4ch; align-items: center; gap: 7px; }
+  .level { text-align: end; font-family: var(--font-num); }
   .credits { display: inline-block; margin-block: 6px 2px; color: var(--accent); font-size: 11px; }
 </style>

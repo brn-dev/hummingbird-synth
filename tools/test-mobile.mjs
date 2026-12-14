@@ -505,7 +505,17 @@ try {
     assert.equal(await firstKick.getAttribute('aria-pressed'), 'true');
     await button(p, 'Clear pattern').tap();
     const original = await p.evaluate(() => JSON.stringify(window.__synth.synth.drums.pattern));
-    await drummer.getByText('Kit sounds', { exact: true }).tap();
+    await drummer.getByText('Kit sounds and levels', { exact: true }).tap();
+    const hatVolume = drummer.getByRole('slider', { name: 'Open hat volume', exact: true });
+    const hatControl = hatVolume.locator('..').locator('.hit-area');
+    assert.equal(await hatVolume.inputValue(), '1');
+    const hatTrack = await point(hatControl, 9, 0.5);
+    const hatLevelBefore = await hatVolume.inputValue();
+    await swipeUp(hatTrack);
+    assert.equal(await hatVolume.inputValue(), hatLevelBefore);
+    await hatControl.tap({ position: { x: 4, y: 12 } });
+    assert.equal(await hatVolume.inputValue(), '0');
+    assert.equal(await drummer.getByRole('slider', { name: 'Closed hat volume', exact: true }).inputValue(), '1');
     await body.evaluate((element) => { element.scrollTop = 0; });
     const pad = await point(firstKick, 9, 0.45);
     const drumScrollTop = await body.evaluate((element) => element.scrollTop);
@@ -564,8 +574,12 @@ try {
     await enable(p);
     await p.evaluate(async () => {
       const drums = window.__synth.synth.drums;
+      let levels;
+      drums.subscribe((value) => { levels = value.laneVolumes; })();
       if (!await drums.prepare() || drums.bars !== 4 || drums.sounds[0] !== 'x0x-kick' || drums.sounds[1] !== 'break-rimshot' ||
-        drums.pattern[0][0] === 0 || drums.pattern[1][56] === 0) throw new Error('The saved drum loop did not load offline');
+        levels[4] !== 0 || levels[3] !== 1 || drums.pattern[0][0] === 0 || drums.pattern[1][56] === 0) {
+        throw new Error('The saved drum loop and levels did not load offline');
+      }
     });
     await workspace(p, 'design');
     await chooseModule(p, 'a');

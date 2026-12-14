@@ -10,6 +10,7 @@ const initialKit = KITS[0];
 interface DrumSession {
   enabled: boolean;
   volume: number;
+  laneVolumes: number[];
   bars: DrumBars;
   kitId: string;
   sounds: string[];
@@ -21,7 +22,7 @@ type DrumView = DrumSession & { kit: DrumKit; canUndo: boolean; status: LoadStat
 function readSession(): DrumSession {
   const initial: DrumSession = {
     enabled: false, volume: 0.65, bars: 2, kitId: initialKit.id,
-    sounds: [...initialKit.sounds], pattern: kitPattern(initialKit),
+    laneVolumes: DRUM_ROWS.map(() => 1), sounds: [...initialKit.sounds], pattern: kitPattern(initialKit),
   };
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as
@@ -31,6 +32,10 @@ function readSession(): DrumSession {
     return {
       enabled: saved.enabled === true,
       volume: Number.isFinite(saved.volume) ? clamp(saved.volume!) : initial.volume,
+      laneVolumes: initial.laneVolumes.map((level, row) => {
+        const savedLevel = saved.laneVolumes?.[row];
+        return typeof savedLevel === 'number' && Number.isFinite(savedLevel) ? clamp(savedLevel) : level;
+      }),
       bars: saved.bars === 1 || saved.bars === 2 || saved.bars === 4 ? saved.bars : initial.bars,
       kitId: kit.id,
       sounds: kit.sounds.map((sound, row) => {
@@ -106,6 +111,13 @@ export class DrumSessionState {
     this.update();
   }
 
+  setLaneVolume(row: number, volume: number) {
+    const level = clamp(volume);
+    if (level === this.data.laneVolumes[row]) return;
+    this.data.laneVolumes = this.data.laneVolumes.map((current, index) => index === row ? level : current);
+    this.update();
+  }
+
   setBars(bars: DrumBars) {
     if (bars === this.bars) return;
     this.remember();
@@ -171,7 +183,10 @@ export class DrumSessionState {
     const steps = this.bars * STEPS_PER_BAR;
     const hits = new Float32Array(DRUM_ROWS.length * steps);
     for (let row = 0; row < DRUM_ROWS.length; row++) hits.set(this.pattern[row].slice(0, steps), row * steps);
-    this.host.configureDrums({ enabled: this.enabled, steps, hits, volume: this.volume, sounds: [...this.sounds] });
+    this.host.configureDrums({
+      enabled: this.enabled, steps, hits, volume: this.volume,
+      laneVolumes: this.data.laneVolumes, sounds: [...this.sounds],
+    });
   }
 
   private load(host: EngineHost, id: string): Promise<void> {

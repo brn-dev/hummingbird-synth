@@ -5,6 +5,7 @@ function drumSetup(length = 16) {
   const mixer = new DrumMixer(48000);
   const settings: DrumPlayback = {
     enabled: true, steps: length, volume: 0.65,
+    laneVolumes: [1, 1, 1, 1, 1, 1],
     hits: new Float32Array(6 * length), sounds: ['hit', '', '', '', '', ''],
   };
   settings.hits[0] = 1;
@@ -63,5 +64,33 @@ describe('drum transport', () => {
     expect(block(mixer, 0.005, false).left[0]).toBeGreaterThan(0);
     mixer.configure(settings);
     expect(block(mixer, 0.005).left[0]).toBeGreaterThan(0);
+  });
+
+  it('scales each drum lane independently in the groove and in previews', () => {
+    const { mixer, settings } = drumSetup();
+    settings.sounds[1] = 'hit';
+    settings.hits[settings.steps] = 1;
+    mixer.configure({ ...settings, laneVolumes: [1, 0.25, 1, 1, 1, 1] });
+    block(mixer, 0, false);
+    expect(block(mixer, 0.005).left[0]).toBeCloseTo(0.65 * (0.43 + 0.34 * 0.25));
+    block(mixer, 0, false);
+    mixer.preview('hit', 1);
+    expect(block(mixer, 0, false).left[0]).toBeCloseTo(0.65 * 0.34 * 0.25);
+  });
+
+  it('fades a ringing hit when its lane volume reaches zero and silences new hits on that lane', () => {
+    const { mixer, settings } = drumSetup();
+    mixer.load('long', new Float32Array(512).fill(1));
+    mixer.preview('long', 4);
+    expect(block(mixer, 0, false).left[0]).toBeCloseTo(0.65 * 0.15);
+    mixer.configure({ ...settings, laneVolumes: [1, 1, 1, 1, 0, 1] });
+    const tail = block(mixer, 0, false).left;
+    expect(tail[0]).toBeCloseTo(0.65 * 0.15);
+    expect(tail.at(-1)).toBeLessThan(0.001);
+    expect(block(mixer, 0, false).left.some(Boolean)).toBe(false);
+    mixer.preview('hit', 4);
+    expect(block(mixer, 0, false).left.some(Boolean)).toBe(false);
+    mixer.preview('hit', 0);
+    expect(block(mixer, 0, false).left[0]).toBeCloseTo(0.65 * 0.43);
   });
 });
