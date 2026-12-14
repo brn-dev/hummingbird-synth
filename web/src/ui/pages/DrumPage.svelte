@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getContext, onMount } from 'svelte';
-  import { DRUM_ROWS, KITS, STEPS_PER_BAR, drumSoundOptions, type DrumBars } from '../../drums/catalog';
+  import { DRUM_ROWS, KITS, STEPS_PER_BAR, drumSoundGroups, type DrumBars } from '../../drums/catalog';
   import { PARAMS, PARAM_ID } from '../../gen/params';
   import { toNorm, toPlain } from '../../state/param-math';
   import type { Synth } from '../../synth';
@@ -172,6 +172,12 @@
 
   <details class="sounds">
     <summary>Kit sounds and levels</summary>
+    {#if $drums.kit.synthesizedSounds}
+      {@const synthesized = $drums.kit.synthesizedSounds.every((id, row) => $drums.sounds[row] === id)}
+      <button onclick={() => drums.setKit($drums.kit, !synthesized)}>
+        {synthesized ? 'Use kit defaults' : 'Use synthesized sounds'}
+      </button>
+    {/if}
     {#each DRUM_ROWS as track, row (track.name)}
       {@const percent = `${Math.round($drums.laneVolumes[row] * 100)}%`}
       <div class="sound">
@@ -180,7 +186,11 @@
             drums.setSound(row, e.currentTarget.value);
             void audition(row).catch(() => {});
           }}>
-            {#each drumSoundOptions[row] as option (option.id)}<option value={option.id}>{option.name}</option>{/each}
+            {#each drumSoundGroups[row] as group (group.label)}
+              <optgroup label={group.label}>
+                {#each group.sounds as [id, name] (id)}<option value={id}>{name}</option>{/each}
+              </optgroup>
+            {/each}
           </select>
         </label>
         <button aria-label={`Audition ${track.name}`} onclick={() => void audition(row).catch(() => {})}>Preview</button>
@@ -235,6 +245,7 @@
   .pattern-actions button { min-height: 31px; font-size: 11px; }
   .sounds { padding-inline: 5px; }
   .sounds summary { cursor: pointer; }
+  .sounds summary + button { margin-block: 6px 0; }
   .sound { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 5px 7px; max-width: 390px; padding-block: 7px; }
   .sound + .sound { border-block-start: 1px solid var(--line); }
   .sound label { display: grid; min-width: 0; gap: 3px; font-size: 11px; }

@@ -1,5 +1,5 @@
 import type { EngineHost } from '../audio/host';
-import { DRUM_ROWS, KITS, MAX_STEPS, STEPS_PER_BAR, drumSoundOptions, emptyPattern, kitPattern,
+import { DRUM_ROWS, KITS, MAX_STEPS, STEPS_PER_BAR, drumSoundGroups, emptyPattern, kitPattern,
   type DrumBars, type DrumKit, type DrumPattern } from './catalog';
 
 const STORAGE_KEY = 'hummingbird.drums';
@@ -41,7 +41,7 @@ function readSession(): DrumSession {
       sounds: kit.sounds.map((sound, row) => {
         const id = saved.sounds?.[row];
         if (!id || ((saved.soundsVersion ?? 1) < SOUNDS_VERSION && id === kit.previousSounds?.[row])) return sound;
-        return drumSoundOptions[row].some((option) => option.id === id) ? id : sound;
+        return drumSoundGroups[row].some((group) => group.sounds.some(([option]) => option === id)) ? id : sound;
       }),
       pattern: Array.isArray(saved.pattern) ? DRUM_ROWS.map((_, row) =>
         Array.from({ length: MAX_STEPS }, (_, step) => clamp(saved.pattern?.[row]?.[step] ?? 0))) : initial.pattern,
@@ -125,9 +125,9 @@ export class DrumSessionState {
     this.update();
   }
 
-  setKit(kit: DrumKit) {
+  setKit(kit: DrumKit, synthesized = false) {
     this.data.kitId = kit.id;
-    this.data.sounds = [...kit.sounds];
+    this.data.sounds = [...(synthesized ? kit.synthesizedSounds ?? kit.sounds : kit.sounds)];
     this.update();
     if (this.host) void this.prepare();
   }

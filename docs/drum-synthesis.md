@@ -1,0 +1,33 @@
+# Synthesizing Hummingbird’s drum hits
+
+The five genre kits can each switch to a fully synthesized set in **Drum sequencer → Kit sounds and levels → Use synthesized sounds**. The switch keeps the pattern, tempo, and lane volumes. Individual lanes can mix synthesized hits with any of the other bundled sounds. Dubstep also has a pair of shorter, harder alternates.
+
+## What the references tell us
+
+Commercial packs show the range of choices producers reach for. The measurements below come from separately available publisher downloads and examples. The individual hits serve as design references.
+
+| Style | Measured examples and production cues | Hummingbird’s approach |
+| --- | --- | --- |
+| Dubstep | The reference kick’s low-band peak was 59 Hz and 90% of its energy was below 120 Hz. Its snare put 83% of its energy between 350 Hz and 6 kHz. Virtual Riot’s catalog offers several dubstep kicks and explicitly hard snare variants. [PhaseForge reference hits](https://phaseforge.com.co/free/dubstep-bass.html), [Virtual Riot sample pack](https://splice.com/sounds/packs/disciple-samples/virtual-riot-sample-pack-2/samples) | Bend a saturated kick into the sub, layer in a damped head strike, and leave the kick mono. Build the snare from low membrane modes and a brighter, longer wire burst. There is also a shorter pair with a sharper attack. |
+| Drum & bass | Four SampleRadar kicks reached 95% of their energy in 70–71 ms, with low-band peaks at 82–100 Hz. Its snares ranged from body-heavy strikes to bright break-style cracks. [SampleRadar 170 BPM kit](https://www.musicradar.com/news/tech/sampleradar-328-free-drum-n-bass-samples-222244), [Attack Magazine’s raw DnB breakdown](https://www.attackmagazine.com/technique/beat-dissected/raw-drum-bass/) | Shorten the kick and keep more energy in the upper bass. Combine a fast rim transient, a short resonant body, and a little room on the snare. |
+| Future bass | The measured kick reached 95% energy in 87 ms and peaked around 67 Hz within its low band. KRANE’s catalog gives examples of rounded sub kicks and clap-like transients. [PhaseForge reference hits](https://phaseforge.com.co/free/future-bass.html), [KRANE Samples Vol. 2](https://splice.com/sounds/packs/splice/krne_samples_2/samples) | Use a round mono kick with a short tail. Stack three closely spaced, stereo noise bursts on the snare for a clap-like attack that still reads in mono. |
+| Synthwave | In Attack’s drum-machine example the exposed kick peaked at 58 Hz in its low band. Roughly 80% of the energy in the separated snare window was between 120 and 350 Hz. The breakdown also describes pitching down the snare and using gated-style reverb. [Attack Magazine’s synthwave breakdown](https://www.attackmagazine.com/technique/beat-dissected/synthwave-drums/), [Zenhiser Neon 80s](https://splice.com/sounds/packs/zenhiser/neon80s-zenhiser/samples?column_sort=name&order=ASC) | Roll off the kick’s top, pitch the snare membrane lower, and give the snare and clap a gated stereo room. |
+| Boom bap | The measured kick had 45% of its energy between 120 and 350 Hz. The snare reached 95% energy in 40 ms with a low-mid body. Origin Sound’s pack emphasizes gritty drum textures. [PhaseForge reference hits](https://phaseforge.com.co/free/lofi-drums.html), [Origin Sound Dust & Drums](https://splice.com/sounds/packs/origin-sound/dust-and-drums-boom-bap-beats/samples) | Give the kick a stronger damped head mode above its sub. Use a short snare body and filter down the high noise for a less glossy crack. |
+
+Measurements are from mono-folded audio resampled to 44.1 kHz. The onset is the first sample above 3.5% of the excerpt’s peak. Energy duration is the elapsed time until 95% of the squared sample amplitude has accumulated, using up to 700 ms of the hit. Band percentages come from the power spectrum of that window. Kick peaks were searched from 34 to 126 Hz. The synthwave measurements use the separately exposed kick and snare regions in the publisher’s step-by-step demo. They are approximate because the source is a mixed MP3.
+
+## What shipped
+
+| Synthesized kit | Kick low-band peak | Kick energy duration | Snare energy duration |
+| --- | --- | --- | --- |
+| Dubstep | 55 Hz | 111 ms | 105 ms |
+| Drum & bass | 77 Hz | 63 ms | 52 ms |
+| Future bass | 51 Hz | 86 ms | 64 ms |
+| Synthwave | 65 Hz | 86 ms | 96 ms |
+| Boom bap | 59 Hz | 93 ms | 52 ms |
+
+The duration metric describes the body of the hit. For example, the Synthwave snare’s lower-level stereo room is gated at 321 ms.
+
+The kick body is a swept sine with damped partials, a separate head mode, and a short filtered-noise beater. Snares combine several decaying resonances with filtered noise, and the claps use staggered noise bursts. The hats combine inharmonic oscillators with filtered noise. The tom uses phase modulation and a short shell resonance.
+
+Run `node tools/render-drums.mjs` to recreate the 18 bundled one-shots. The renderer uses only oscillator parameters and random seeds. It renders at 88.2 kHz, filters and downsamples to 44.1 kHz, and writes 16-bit PCM files with short fades and peak headroom. Every waveform in the synthesized set comes from this renderer. The phone plays the resulting WAVs through the existing drum sampler.

@@ -491,10 +491,30 @@ try {
     assert.deepEqual(await p.evaluate(() => window.__synth.synth.drums.sounds), [
       'impact-kick', 'preview-fat-snare', 'stacked-clap', 'studio-closed', 'studio-half-open', 'dist-tom',
     ]);
+    const kitDetails = drummer.getByText('Kit sounds and levels', { exact: true });
+    await kitDetails.tap();
     for (const id of ['synthwave', 'future', 'preview', 'boom-bap', 'dubstep', 'dnb']) {
       await kit.selectOption(id);
       assert.equal(await p.evaluate(() => window.__synth.synth.drums.prepare()), true, id);
+      if (id === 'preview') {
+        assert.equal(await button(p, 'Use synthesized sounds').count(), 0);
+      } else {
+        await button(p, 'Use synthesized sounds').tap();
+        assert.ok(await p.evaluate(async () => {
+          const drums = window.__synth.synth.drums;
+          return drums.sounds.every((sound) => sound.startsWith('synth-')) && await drums.prepare();
+        }), id);
+        if (id === 'dubstep') {
+          await drummer.getByLabel('Kick sound', { exact: true }).selectOption('synth-cut-kick');
+          await drummer.getByLabel('Snare sound', { exact: true }).selectOption('synth-cut-snare');
+          assert.equal(await p.evaluate(() => window.__synth.synth.drums.prepare()), true);
+          await button(p, 'Use synthesized sounds').tap();
+        }
+        await button(p, 'Use kit defaults').tap();
+        assert.ok(await p.evaluate(() => window.__synth.synth.drums.sounds.every((sound) => !sound.startsWith('synth-'))));
+      }
     }
+    await kitDetails.tap();
     await button(p, 'Load Drum & bass groove at 174 BPM').tap();
     await p.waitForFunction(() => Math.round(window.__synth.getPlain('global.bpm')) === 174);
     await button(p, 'Keys').tap();
@@ -505,7 +525,7 @@ try {
     assert.equal(await firstKick.getAttribute('aria-pressed'), 'true');
     await button(p, 'Clear pattern').tap();
     const original = await p.evaluate(() => JSON.stringify(window.__synth.synth.drums.pattern));
-    await drummer.getByText('Kit sounds and levels', { exact: true }).tap();
+    await kitDetails.tap();
     const hatVolume = drummer.getByRole('slider', { name: 'Open hat volume', exact: true });
     const hatControl = hatVolume.locator('..').locator('.hit-area');
     assert.equal(await hatVolume.inputValue(), '1');
@@ -516,6 +536,9 @@ try {
     await hatControl.tap({ position: { x: 4, y: 12 } });
     assert.equal(await hatVolume.inputValue(), '0');
     assert.equal(await drummer.getByRole('slider', { name: 'Closed hat volume', exact: true }).inputValue(), '1');
+    await button(p, 'Use synthesized sounds').tap();
+    assert.equal(await hatVolume.inputValue(), '0');
+    assertNear(await p.evaluate(() => window.__synth.getPlain('global.bpm')), 174);
     await body.evaluate((element) => { element.scrollTop = 0; });
     const pad = await point(firstKick, 9, 0.45);
     const drumScrollTop = await body.evaluate((element) => element.scrollTop);
@@ -528,7 +551,6 @@ try {
     await button(p, 'Bar 4').tap();
     await button(p, 'Beats 3–4').tap();
     await button(p, 'Snare, step 57').tap();
-    await drummer.getByLabel('Kick sound', { exact: true }).selectOption('x0x-kick');
     await button(p, 'Bar 1').tap();
     assert.equal(await firstKick.getAttribute('aria-pressed'), 'true');
     await p.waitForFunction(() => window.__synth.synth.telemetry().peakL < 0.005);
@@ -538,6 +560,7 @@ try {
       const t = synth.telemetry();
       return synth.playing && t.peakL > 0.02 && t.voicesActive === 0;
     });
+    await drummer.getByLabel('Kick sound', { exact: true }).selectOption('x0x-kick');
     const tempo = drummer.getByLabel('Drum tempo', { exact: true });
     await tempo.fill('140');
     await tempo.press('Tab');
@@ -549,7 +572,7 @@ try {
     assert.equal(await p.evaluate(() => window.__synth.synth.playing && window.__synth.synth.drums.enabled), true);
     await p.getByRole('group', { name: 'Transport', exact: true }).getByRole('button', { name: 'Stop', exact: true }).tap();
     await p.waitForFunction(() => !window.__synth.synth.playing);
-    console.log('PASS new drum hits, legacy sound swap, safe touch scrolling and preset changes during drum playback');
+    console.log('PASS synthesized drum kits, mixed sounds, safe touch scrolling and preset changes during drum playback');
 
     await p.evaluate(() => navigator.serviceWorker.ready);
     const installed = await p.evaluate(async () => {
@@ -576,7 +599,7 @@ try {
       const drums = window.__synth.synth.drums;
       let levels;
       drums.subscribe((value) => { levels = value.laneVolumes; })();
-      if (!await drums.prepare() || drums.bars !== 4 || drums.sounds[0] !== 'x0x-kick' || drums.sounds[1] !== 'break-rimshot' ||
+      if (!await drums.prepare() || drums.bars !== 4 || drums.sounds[0] !== 'x0x-kick' || drums.sounds[1] !== 'synth-break-snare' ||
         levels[4] !== 0 || levels[3] !== 1 || drums.pattern[0][0] === 0 || drums.pattern[1][56] === 0) {
         throw new Error('The saved drum loop and levels did not load offline');
       }

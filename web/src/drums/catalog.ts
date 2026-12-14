@@ -17,6 +17,7 @@ export interface DrumKit {
   name: string;
   sounds: KitSounds;
   previousSounds?: KitSounds;
+  synthesizedSounds?: KitSounds;
   bpm: number;
   hits: readonly (readonly number[])[];
 }
@@ -25,24 +26,28 @@ export const KITS: readonly DrumKit[] = [
   {
     id: 'dubstep', name: 'Dubstep', bpm: 140,
     sounds: ['impact-kick', 'impact-snare', 'stacked-clap', 'studio-closed', 'studio-half-open', 'dist-tom'],
+    synthesizedSounds: ['synth-impact-kick', 'synth-impact-snare', 'synth-wide-clap', 'synth-closed-hat', 'synth-open-hat', 'synth-shell-tom'],
     previousSounds: ['dist-kick', 'dist-snare', 'dist-clap', 'dist-closed', 'dist-open', 'dist-tom'],
     hits: [[0, 6, 14, 16, 23, 28], [8, 24], [24], [2, 4, 6, 10, 12, 14, 17, 20, 22, 26, 29, 30, 31], [4, 20], [15, 30]],
   },
   {
     id: 'dnb', name: 'Drum & bass', bpm: 174,
     sounds: ['break-kick', 'break-rimshot', 'dnb-clap', 'studio-closed', 'studio-half-open', 'dnb-tom'],
+    synthesizedSounds: ['synth-break-kick', 'synth-break-snare', 'synth-wide-clap', 'synth-closed-hat', 'synth-open-hat', 'synth-shell-tom'],
     previousSounds: ['dnb-kick', 'dnb-snare', 'dnb-clap', 'dnb-closed', 'dnb-open', 'dnb-tom'],
     hits: [[0, 10, 16, 19, 26], [4, 12, 20, 28], [12, 28], [2, 6, 8, 11, 14, 18, 22, 24, 27, 30, 31], [6, 14, 22, 30], [15, 31]],
   },
   {
     id: 'synthwave', name: 'Synthwave', bpm: 108,
     sounds: ['tape-kick', 'gated-maple', 'retro-clap', 'retro-closed', 'retro-open', 'retro-tom'],
+    synthesizedSounds: ['synth-neon-kick', 'synth-neon-snare', 'synth-room-clap', 'synth-dry-hat', 'synth-open-hat', 'synth-shell-tom'],
     previousSounds: ['retro-kick', 'retro-snare', 'retro-clap', 'retro-closed', 'retro-open', 'retro-tom'],
     hits: [[0, 4, 8, 12, 16, 20, 24, 27, 28], [4, 12, 20, 28], [12, 28], [2, 6, 10, 14, 18, 22, 26, 30], [6, 14, 22], [15, 29, 31]],
   },
   {
     id: 'future', name: 'Future bass', bpm: 150,
     sounds: ['sub-punch-kick', 'clap-snare', 'stacked-clap', 'future-closed', 'future-open', 'future-tom'],
+    synthesizedSounds: ['synth-bloom-kick', 'synth-bloom-snare', 'synth-wide-clap', 'synth-closed-hat', 'synth-open-hat', 'synth-shell-tom'],
     previousSounds: ['future-kick', 'future-snare', 'future-clap', 'future-closed', 'future-open', 'future-tom'],
     hits: [[0, 7, 12, 16, 22, 27], [8, 24], [8, 24, 30], [2, 4, 6, 10, 13, 14, 18, 20, 22, 26, 29, 30, 31], [12, 28], [15, 31]],
   },
@@ -54,6 +59,7 @@ export const KITS: readonly DrumKit[] = [
   {
     id: 'boom-bap', name: 'Boom bap', bpm: 90,
     sounds: ['dusty-kick', 'muted-maple', 'dnb-clap', 'bap-closed', 'studio-half-open', 'dnb-tom'],
+    synthesizedSounds: ['synth-crate-kick', 'synth-crate-snare', 'synth-room-clap', 'synth-dry-hat', 'synth-open-hat', 'synth-shell-tom'],
     previousSounds: ['bap-kick', 'bap-snare', 'dnb-clap', 'bap-closed', 'future-open', 'dnb-tom'],
     hits: [[0, 3, 7, 10, 16, 18, 22, 26, 31], [4, 12, 20, 28], [], [2, 6, 10, 14, 18, 22, 26, 30], [], []],
   },
@@ -92,7 +98,27 @@ const laneSounds = [
   },
 ];
 
-export const drumSoundOptions = laneSounds.map((sounds) => Object.entries(sounds).map(([id, name]) => ({ id, name })));
+const synthesizedLaneSounds = [
+  {
+    'synth-impact-kick': 'Dubstep impact', 'synth-cut-kick': 'Dubstep hard attack',
+    'synth-break-kick': 'Short breakbeat', 'synth-neon-kick': 'Retro knock',
+    'synth-bloom-kick': 'Rounded sub punch', 'synth-crate-kick': 'Damped boom bap',
+  },
+  {
+    'synth-impact-snare': 'Dubstep stack', 'synth-cut-snare': 'Dubstep hard crack',
+    'synth-break-snare': 'Tight breakbeat', 'synth-neon-snare': 'Gated retro',
+    'synth-bloom-snare': 'Wide clap stack', 'synth-crate-snare': 'Dusty boom bap',
+  },
+  { 'synth-wide-clap': 'Wide clap', 'synth-room-clap': 'Gated room clap' },
+  { 'synth-closed-hat': 'Metallic closed', 'synth-dry-hat': 'Dark closed' },
+  { 'synth-open-hat': 'Metallic open' },
+  { 'synth-shell-tom': 'Pitched shell' },
+];
+
+export const drumSoundGroups = laneSounds.map((samples, row) => [
+  { label: 'Sample library', sounds: Object.entries(samples) },
+  { label: 'Synthesized', sounds: Object.entries(synthesizedLaneSounds[row]) },
+]);
 
 export const MAX_STEPS = 4 * STEPS_PER_BAR;
 
