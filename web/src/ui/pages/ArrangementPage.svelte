@@ -22,6 +22,13 @@
   let changingSound = $state(false);
   let linked = $state(timeline.primary.link.linked);
   let editorPanel: HTMLElement;
+  type ClipDrag = {
+    pointer: number; x: number; y: number; barWidth: number;
+    clip: Placement; track: string; resize: boolean; touch: boolean;
+  };
+  let clipDrag: ClipDrag | undefined;
+  let suppressClick = false;
+  let drop = $state<{ track: string; start: number; bars: number; valid: boolean }>();
   const count = $derived(width >= 535 ? 8 : 4);
   const firstBar = $derived(Math.floor(bar / count) * count);
   const visible = $derived(Array.from({ length: count }, (_, i) => firstBar + i));
@@ -133,6 +140,75 @@
     editing = false;
     if (viaKeyboard) void tick().then(() => editorPanel.querySelector<HTMLButtonElement>('.cell[aria-pressed=true]')?.focus({ preventScroll: true }));
   }
+
+  function beginClipDrag(e: PointerEvent & { currentTarget: HTMLButtonElement }, entry: Track, found?: Placement) {
+    if (!e.isPrimary || e.button !== 0) return;
+    suppressClick = false;
+    if (!found || moving) return;
+    const ruler = e.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('.ruler');
+    const barWidth = ruler[1].getBoundingClientRect().left - ruler[0].getBoundingClientRect().left;
+    const resize = e.target instanceof Element && e.target.classList.contains('clip-grip');
+    clipDrag = {
+      pointer: e.pointerId, x: e.clientX, y: e.clientY, barWidth,
+      clip: found, track: entry.id, resize, touch: e.pointerType === 'touch',
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function updateClipDrag(e: PointerEvent & { currentTarget: HTMLDivElement }) {
+    const drag = clipDrag;
+    if (drag?.pointer !== e.pointerId) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (!drop) {
+      if (Math.hypot(dx, dy) < (drag.touch ? 8 : 4)) return;
+      if (drag.touch && Math.abs(dx) < Math.abs(dy) * 1.3) {
+        clipDrag = undefined;
+        suppressClick = true;
+        return;
+      }
+      suppressClick = true;
+    }
+    const offset = Math.round(dx / drag.barWidth);
+    const end = firstBar + count;
+    if (drag.resize) {
+      const max = Math.min(MAX_CLIP_BARS, MAX_BARS - drag.clip.start, end - drag.clip.start);
+      const bars = Math.max(1, Math.min(max, drag.clip.bars + offset));
+      const entry = timeline.track(drag.track);
+      drop = { track: drag.track, start: drag.clip.start, bars,
+        valid: !!entry && canPlace(entry, drag.clip.start, bars, drag.clip.id) };
+      return;
+    }
+    const trackAtPointer = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.track')).find((button) => {
+      const bounds = button.getBoundingClientRect();
+      return e.clientY >= bounds.top && e.clientY < bounds.bottom;
+    })?.dataset.timelineTrack;
+    const to = drag.touch ? drag.track : trackAtPointer;
+    const start = Math.max(0, Math.min(end - 1, MAX_BARS - drag.clip.bars, drag.clip.start + offset));
+    const entry = to && timeline.track(to);
+    drop = { track: to ?? drag.track, start, bars: drag.clip.bars,
+      valid: !!entry && canPlace(entry, start, drag.clip.bars, drag.clip.id) };
+  }
+
+  function finishClipDrag(e: PointerEvent) {
+    const drag = clipDrag;
+    if (drag?.pointer !== e.pointerId) return;
+    const target = drop;
+    clipDrag = undefined;
+    drop = undefined;
+    if (e.type !== 'pointerup' || !target || timeline.track(drag.track)?.clips.find((c) => c.id === drag.clip.id) !== drag.clip) return;
+    if (!target.valid) {
+      timeline.report('Choose an empty space long enough for the clip.');
+      return;
+    }
+    if (drag.resize) {
+      if (!timeline.editClip(drag.track, { ...drag.clip, bars: target.bars })) return;
+    } else if (!timeline.move(drag.track, drag.clip, target.track, target.start)) return;
+    const entry = timeline.track(target.track);
+    if (entry && entry.id !== track.id) choose(entry);
+    bar = target.start;
+    clipId = drag.clip.id;
+  }
 </script>
 
 <section class="panel arrangement" aria-label="Arrangement" tabindex="-1" bind:this={editorPanel} bind:clientWidth={width}>
@@ -176,14 +252,16 @@
       <button disabled={!$timeline.canUndo} onclick={() => { moving = false; timeline.undoLast(); }}>Undo</button>
     </div>
 
-    <div class="timeline-grid" style:--bars={count}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="timeline-grid" style:--bars={count} onpointermove={updateClipDrag} onpointerup={finishClipDrag}
+      onpointercancel={finishClipDrag} onlostpointercapture={finishClipDrag}>
       <span class="track-heading">Tracks</span>
       {#each visible as at (at)}
         <button class="ruler" class:live={at === liveBar} aria-label={`Play from bar ${at + 1}`}
           aria-pressed={!linked && $timeline.launchBar === at} disabled={linked || at >= endBar} onclick={() => timeline.setLaunchBar(at)}>{at + 1}</button>
       {/each}
       {#each $timeline.project.tracks as entry, index (entry.id)}
-        <button class="track" style:--track-color={tones[index % tones.length]} aria-pressed={track.id === entry.id} onclick={() => choose(entry)}
+        <button class="track" data-timeline-track={entry.id} style:--track-color={tones[index % tones.length]} aria-pressed={track.id === entry.id} onclick={() => choose(entry)}
           aria-label={`Select ${entry.name}`}>
           <strong>{entry.name}</strong>
           <small>{entry.mute ? 'Muted' : entry.sound.name}</small>
@@ -194,15 +272,34 @@
             {@const span = found ? Math.min(found.start + found.bars, firstBar + count) - at : 1}
             {@const picked = track.id === entry.id && (found ? found.id === clipId : !clip && at === bar)}
             <button class="cell" class:placement={!!found} class:live={!found && at === liveBar}
-              style:grid-column={`span ${span}`} style:--track-color={tones[index]} aria-pressed={picked}
+              style:grid-column={`span ${span}`} style:--track-color={tones[index % tones.length]} aria-pressed={picked}
               aria-label={found ? `${entry.name}, ${found.name}, bar ${found.start + 1}` : `${entry.name}, empty bar ${at + 1}`}
-              onclick={() => chooseBar(entry, at, found)}>
+              onpointerdown={(e) => beginClipDrag(e, entry, found)}
+              onclick={(e) => {
+                if (!suppressClick || e.detail === 0) chooseBar(entry, at, found);
+              }}
+              ondblclick={() => {
+                if (suppressClick || moving) return;
+                chooseBar(entry, at, found);
+                if (found) editing = true;
+                else addClip();
+              }}>
               {#if found}<span>{found.name}</span>
+                {#if found.start + found.bars <= firstBar + count}<span class="clip-grip" aria-hidden="true"></span>{/if}
               {:else if picked}<span>+</span>{/if}
             </button>
           {/if}
         {/each}
       {/each}
+      {#if drop && drop.start + drop.bars > firstBar}
+        {@const destination = drop.track}
+        {@const row = $timeline.project.tracks.findIndex((entry) => entry.id === destination)}
+        {@const start = Math.max(firstBar, drop.start)}
+        {#if row >= 0}
+          <div class="clip-drop" class:invalid={!drop.valid} aria-hidden="true" style:grid-row={row + 2}
+            style:grid-column={`${start - firstBar + 2} / ${Math.min(firstBar + count, drop.start + drop.bars) - firstBar + 2}`}></div>
+        {/if}
+      {/if}
     </div>
 
     <div class="hb-row clip-actions">
@@ -271,7 +368,7 @@
   .pages { flex-wrap: nowrap; gap: 3px; font-size: 11px; }
   .pages button { min-width: 24px; padding-inline: 5px; }
   .timeline-grid {
-    display: grid; gap: 3px;
+    position: relative; display: grid; gap: 3px;
     grid-template-columns: minmax(75px, 1.3fr) repeat(var(--bars), minmax(0, 1fr));
   }
   .track-heading { align-self: center; padding-inline-start: 5px; color: var(--text-dim); font-size: 11px; }
@@ -285,7 +382,22 @@
   .track strong { font-size: 11px; }
   .track small { font-size: 10px; color: var(--text-dim); }
   .arrangement .cell { min-width: 0; padding: 3px; border-radius: 3px; background: var(--glass); touch-action: pan-y pinch-zoom; }
-  .arrangement .cell.placement { background: color-mix(in srgb, var(--track-color) 25%, var(--panel)); text-align: left; font-size: 11px; }
+  .arrangement .cell.placement {
+    position: relative; padding-inline-end: 14px; cursor: grab; user-select: none;
+    background: color-mix(in srgb, var(--track-color) 25%, var(--panel)); text-align: left; font-size: 11px;
+  }
+  .cell .clip-grip {
+    position: absolute; inset: 0 0 0 auto; width: min(14px, 30%); cursor: ew-resize;
+    display: grid; place-items: center;
+  }
+  .clip-grip::after {
+    content: ''; width: 3px; height: 15px; border-inline: 1px solid currentColor; opacity: 0.6;
+  }
+  .clip-drop {
+    position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: 3px;
+    border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .clip-drop.invalid { border-style: dashed; border-color: var(--warn, #eab766); }
   .arrangement .cell[aria-pressed='true'] { outline: 1px solid var(--track-color); outline-offset: -2px; }
   .arrangement .placement[aria-pressed='true'] { color: var(--text); background: color-mix(in srgb, var(--track-color) 48%, var(--panel)); }
   .clip-actions span { color: var(--text-dim); font-size: 12px; }

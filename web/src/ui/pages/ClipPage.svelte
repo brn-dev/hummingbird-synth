@@ -141,7 +141,7 @@
         ></label
       >
       <label>Grid <select bind:value={grid}>{#each [1, 0.5, 0.25, 0.125] as g (g)}<option value={g}>{`1/${4 / g}`}</option>{/each}</select></label>
-      <span class="faint">{clip.notes.length} notes{adaptive ? '' : ' · click to add, drag to move or stretch, Alt-click to delete, scroll for velocity'}</span>
+      <span class="faint">{clip.notes.length} notes{adaptive ? '' : ' · click to add, drag to move or resize, wheel over a note for velocity'}</span>
       <button onclick={importMidi}>Import MIDI…</button>
       <button onclick={exportMidi} disabled={!clip.notes.length}>Export MIDI</button>
       <button onclick={() => synth.clips.edit(slot, (c) => (c.notes = []))} disabled={!clip.notes.length}>Clear</button>

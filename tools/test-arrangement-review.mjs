@@ -140,6 +140,91 @@ try {
   console.log('PASS synth-note copy respects the source boundary and rejects a track over the note limit');
   await context.close();
 
+  const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  desktop.on('page', (tab) => tab.on('pageerror', (error) => errors.push(error.stack)));
+  const mouse = await desktop.newPage();
+  mouse.setDefaultTimeout(10000);
+  await mouse.goto(url);
+  const playback = button(mouse, 'Playback');
+  if (await playback.isVisible()) await playback.click();
+  await button(mouse, 'Arrangement').click();
+  await button(mouse, 'Synth 1, empty bar 1').dblclick();
+
+  const desktopRoll = mouse.getByRole('application', { name: /^Clip 1:/ });
+  const arrangement = mouse.getByRole('region', { name: 'Arrangement', exact: true });
+  const noteGrid = desktopRoll.locator('canvas');
+  await desktopRoll.getByRole('button', { name: 'Select', exact: true }).waitFor();
+  assert.equal(await desktopRoll.getByRole('button', { name: 'Select', exact: true }).getAttribute('aria-pressed'), 'true');
+  const notePoint = async (beat, key) => {
+    const box = await noteGrid.boundingBox();
+    const rows = Number(await noteGrid.getAttribute('data-rows'));
+    const low = Number(await noteGrid.getAttribute('data-low'));
+    return { x: box.x + box.width * beat / 4, y: box.y + box.height * (low + rows - key - 0.5) / rows };
+  };
+  const drag = async (from, to, end = true) => {
+    await mouse.mouse.move(from.x, from.y);
+    await mouse.mouse.down();
+    await mouse.mouse.move(to.x, to.y, { steps: 10 });
+    if (end) await mouse.mouse.up();
+  };
+  const expectNote = (start, length, pitch) => mouse.waitForFunction(({ key, start, length, pitch }) => {
+    const n = JSON.parse(localStorage.getItem(key))?.tracks[0].clips[0].notes[0];
+    return n?.start === start && n.length === length && n.key === pitch;
+  }, { key: storageKey, start, length, pitch });
+  await noteGrid.scrollIntoViewIfNeeded();
+  const firstNote = await notePoint(0.125, 60);
+  await mouse.mouse.click(firstNote.x, firstNote.y);
+  assert.match(await desktopRoll.getAttribute('aria-label'), /0 notes/);
+  await mouse.mouse.dblclick(firstNote.x, firstNote.y);
+  await expectNote(0, 0.25, 60);
+  await drag(firstNote, await notePoint(0.625, 62));
+  await expectNote(0.5, 0.25, 62);
+
+  const rightEdge = await notePoint(0.737, 62);
+  await drag(rightEdge, await notePoint(1.237, 62));
+  await expectNote(0.5, 0.75, 62);
+  const leftEdge = await notePoint(0.513, 62);
+  await drag(leftEdge, await notePoint(0.263, 62));
+  await expectNote(0.25, 1, 62);
+
+  await drag(await notePoint(0.7, 62), await notePoint(1.7, 65), false);
+  await mouse.keyboard.press('Escape');
+  await mouse.mouse.up();
+  await expectNote(0.25, 1, 62);
+  await button(arrangement, 'Undo').click();
+  await expectNote(0.5, 0.75, 62);
+
+  const secondNote = await notePoint(2.1, 64);
+  await mouse.mouse.dblclick(secondNote.x, secondNote.y);
+  await drag(await notePoint(0.2, 65), await notePoint(2.4, 61));
+  assert.match(await desktopRoll.getAttribute('aria-label'), /2 selected/);
+  await mouse.keyboard.press('Delete');
+  await mouse.getByRole('application', { name: /^Clip 1: 0 notes/ }).waitFor();
+  await button(arrangement, 'Undo').click();
+  await mouse.getByRole('application', { name: /^Clip 1: 2 notes/ }).waitFor();
+
+  await button(mouse, 'Timeline').click();
+  const one = button(mouse, 'Synth 1, Clip 1, bar 1');
+  const onto = button(mouse, 'Synth 2, empty bar 2');
+  const center = async (item) => {
+    const box = await item.boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  await drag(await center(one), await center(onto), false);
+  await arrangement.locator('.clip-drop').waitFor();
+  await one.waitFor();
+  await mouse.mouse.up();
+  const moved = button(mouse, 'Synth 2, Clip 1, bar 2');
+  await moved.waitFor();
+  const grip = await center(moved.locator('.clip-grip'));
+  const width = (await button(mouse, 'Synth 2, empty bar 3').boundingBox()).width;
+  await drag(grip, { ...grip, x: grip.x + width });
+  await moved.dblclick();
+  assert.equal(await mouse.getByLabel('Clip length', { exact: true }).inputValue(), '2');
+  await mouse.getByRole('application', { name: /^Clip 1: 2 notes/ }).waitFor();
+  console.log('PASS mouse note creation, body and edge dragging, cancellation, marquee, clip dragging and resizing');
+  await desktop.close();
+
   const tabs = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
   tabs.on('page', (tab) => tab.on('pageerror', (error) => errors.push(error.stack)));
   await tabs.addInitScript((key) => {

@@ -459,6 +459,18 @@ try {
     assert.ok((await stage.boundingBox()).height > unfoldedStageHeight + 60);
     await roll.tap({ position: notePos });
     await p.waitForFunction(() => window.__synth.synth.clips.clips[0].notes.length === 1);
+    await p.getByRole('application', { name: /^Clip 1:/ }).getByRole('button', { name: 'Select', exact: true }).tap();
+    const selectedNote = p.getByRole('application', { name: /^Clip 1:/ }).locator('.touch-note');
+    const selectedBox = await selectedNote.boundingBox();
+    const originalNote = await p.evaluate(() => ({ ...window.__synth.synth.clips.clips[0].notes[0] }));
+    const grab = { x: selectedBox.x + selectedBox.width / 2, y: selectedBox.y + selectedBox.height / 2, id: 8 };
+    await dispatch('touchStart', [grab]);
+    for (const step of [1, 2, 3]) await dispatch('touchMove', [{ ...grab, y: grab.y - selectedBox.height * step }]);
+    await dispatch('touchEnd', []);
+    await p.waitForFunction((key) => window.__synth.synth.clips.clips[0].notes[0]?.key === key + 3, originalNote.key);
+    assert.equal(await p.evaluate(() => window.__synth.synth.clips.clips[0].notes[0].length), originalNote.length);
+    // Chromium suppresses a tap delivered within the drag's gesture debounce window.
+    await p.waitForTimeout(300);
     await button(p, 'Exit full screen').tap();
     await button(p, 'Playback').tap();
     await p.getByLabel('Audition mode').selectOption({ label: 'Selected clip' });
@@ -479,7 +491,7 @@ try {
     });
     await roll.tap({ position: noteCenter });
     await p.waitForFunction(() => window.__synth.synth.clips.clips[0].notes.length === 0);
-    console.log('PASS full-screen piano roll on a foldable, touch draw and erase, and clip audition');
+    console.log('PASS full-screen piano roll on a foldable, touch draw, transpose, erase and clip audition');
 
     await p.setViewportSize({ width: 360, height: 640 });
     await button(p, 'Playback').tap();
