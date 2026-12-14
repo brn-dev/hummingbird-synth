@@ -22,9 +22,10 @@
   import { editorView } from '../../editor/editor.svelte';
   import { sampleEditor } from '../../sampler/sampler.svelte';
   import { ADAPTIVE, AdaptiveState } from './instrument.svelte';
-  import { moduleFor, PANELS, type Layout, type Panel as PanelId } from './workspaces';
+  import { defaults, moduleFor, PANELS, type Layout, type Panel as PanelId } from './workspaces';
   import Panel from './Panel.svelte';
   import WorkspaceEditor from './WorkspaceEditor.svelte';
+  import WorkspacePicker from './WorkspacePicker.svelte';
   import TouchEdit from './TouchEdit.svelte';
   import PerformanceKeys from './PerformanceKeys.svelte';
   import Routings from './Routings.svelte';
@@ -37,6 +38,7 @@
   const synth = ui.synth;
   const project = new Timeline(synth);
   setContext(Timeline, project);
+  const builtInWorkspaces = defaults().workspaces;
   const shortcuts: { id: PanelId; title: string; color?: string }[] = [
     { id: 'a', title: 'Osc A', color: 'var(--osc-a)' }, { id: 'b', title: 'Osc B', color: 'var(--osc-b)' },
     { id: 'c', title: 'Osc C', color: 'var(--osc-c)' }, { id: 'filter1', title: 'Filter 1', color: 'var(--filter)' },
@@ -55,6 +57,7 @@
   let cpu = $state(0);
   let edit = $state(false);
   let target = $state(0);
+  let temporaryPanels = $state<Partial<Record<Layout, PanelId[]>>>({});
   let focusPanel = $state<PanelId | null>(null);
   let focusMod = $state(false);
   let mobileFocus = $state(false);
@@ -73,18 +76,20 @@
     : audioLabel);
   const current = $derived(ui.workspace);
   const arrangement = $derived(current.layouts[layout]);
-  const canSplit = $derived(layout === 'expanded' && arrangement.panels.length > 1);
+  const panels = $derived(temporaryPanels[layout] ?? arrangement.panels);
+  const defaultPanels = $derived(builtInWorkspaces.find((workspace) => workspace.id === current.id)?.layouts[layout].panels);
+  const canSplit = $derived(layout === 'expanded' && panels.length > 1);
   const split = $derived(canSplit && !!current.mobileSplit);
   const showKeys = $derived(current.keyboard !== 'hidden' && (!handheld || (current.mobileKeys ?? current.id === 'performance')));
   const showDock = $derived(!handheld || mobileDock || ui.assigning || !!ui.inspector);
-  const editorAdjacent = $derived(editorView.osc !== null && (!handheld || split) && focusPanel !== 'wavetable' && !arrangement.panels.includes('wavetable'));
+  const editorAdjacent = $derived(editorView.osc !== null && (!handheld || split) && focusPanel !== 'wavetable' && !panels.includes('wavetable'));
   const visible = $derived(editorView.osc !== null && handheld && (fullScreen || !split) ? ['wavetable'] as PanelId[] :
     focusPanel ? [focusPanel] : editorAdjacent ? [oscPanel(editorView.osc ?? selectedOsc), 'wavetable'] as PanelId[] :
-    handheld && !split ? arrangement.panels.slice(0, 1) : arrangement.panels);
+    handheld && !split ? panels.slice(0, 1) : panels);
   const inProject = $derived(visible.includes('arrangement') && !browse.open && !edit && !focusMod && sampleEditor.osc === null);
   const keySynth = $derived(inProject ? $project.monitor : synth);
   const stacked = $derived(arrangement.axis === 'rows' || (arrangement.axis === 'auto' && width < 720 && height > width * 1.22));
-  const activePanel = $derived(arrangement.panels[target] ?? arrangement.panels[0]);
+  const activePanel = $derived(panels[target] ?? panels[0]);
   const selectedSource = $derived(SOURCES[ui.source]);
   const modulationPanel = $derived<PanelId | null>(selectedSource?.startsWith('Env') ? 'env' :
     selectedSource?.startsWith('LFO') ? 'lfo' : selectedSource?.startsWith('Macro') ? 'macro' : null);
@@ -160,6 +165,8 @@
   function selectWorkspace(id: string) {
     ui.data.current = id;
     target = 0;
+    temporaryPanels = {};
+    edit = false;
     focusPanel = null;
     focusMod = false;
     mobileFocus = false;
@@ -168,6 +175,17 @@
     browse.open = false;
     editorView.close();
     sampleEditor.close();
+  }
+  function openDefaultPanels() {
+    const home = defaultPanels;
+    if (!home) return;
+    selectWorkspace(current.id);
+    temporaryPanels[layout] = [...home];
+  }
+  function toggleLayout() {
+    edit = !edit;
+    if (edit) temporaryPanels = {};
+    browse.open = false;
   }
   function selectModule(id: PanelId, index = target) {
     if (arrangement.locked && index > 0) return;
@@ -181,14 +199,17 @@
     const osc = ['a', 'b', 'c'].indexOf(id);
     if (osc >= 0) selectedOsc = osc;
     if (keepFocus) return;
-    const existing = arrangement.panels.indexOf(id);
+    const next = [...panels];
+    const existing = next.indexOf(id);
     if (existing >= 0 && existing !== index) {
       if (arrangement.locked && existing > 0) {
         if (handheld && !split) focusPanel = id;
         return;
       }
-      [arrangement.panels[index], arrangement.panels[existing]] = [arrangement.panels[existing], arrangement.panels[index]];
-    } else arrangement.panels[index] = id;
+      [next[index], next[existing]] = [next[existing], next[index]];
+    } else next[index] = id;
+    if (handheld) temporaryPanels[layout] = next;
+    else arrangement.panels = next;
   }
   function selectSource(source: number, reveal = false) {
     ui.source = source;
@@ -247,8 +268,8 @@
       if (trigger.isConnected && !trigger.closest('[hidden]')) trigger.focus({ preventScroll: true });
     });
   }
-  function openSequencer(panel: 'drums' | 'arrangement', event: MouseEvent) {
-    sequencerTrigger = event.detail === 0 ? event.currentTarget as HTMLElement : null;
+  function openSequencer(panel: 'drums' | 'arrangement', trigger: HTMLElement | null) {
+    sequencerTrigger = trigger;
     editorView.close();
     sampleEditor.close();
     browse.open = false;
@@ -292,9 +313,8 @@
 
   <div class="hb-navigation" hidden={fullScreen}>
     {#if handheld}
-      <select class="hb-workspace-picker" aria-label="Workspace" value={current.id} onchange={(e) => selectWorkspace(e.currentTarget.value)}>
-        {#each ui.data.workspaces as ws (ws.id)}<option value={ws.id}>{ws.name}</option>{/each}
-      </select>
+      <WorkspacePicker {current} workspaces={ui.data.workspaces} {layout} defaultPanel={defaultPanels?.[0]}
+        onworkspace={selectWorkspace} ondefault={openDefaultPanels} onsequencer={openSequencer} />
       {#if canSplit}
         <button class="hb-split" aria-pressed={split} onclick={() => { current.mobileSplit = !split; focusPanel = null; }}>Split</button>
       {/if}
@@ -305,7 +325,7 @@
         {/each}
       </nav>
     {/if}
-    <button class="hb-layout" aria-label="Layout" aria-expanded={edit} onclick={() => { edit = !edit; browse.open = false; }}>
+    <button class="hb-layout" aria-label="Layout" aria-expanded={edit} onclick={toggleLayout}>
       <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor"/><path d="M7 3v12m0-7h9" fill="none" stroke="currentColor"/></svg>
       <span>{edit ? 'Done' : 'Layout'}</span>
     </button>
@@ -469,8 +489,8 @@
     <div class="hb-play-controls" hidden={handheld && (fullScreen || !playControls)}>
       {#if handheld && playControls}<Transport />{/if}
       <Audition {synth} />
-      <button onclick={(e) => openSequencer('drums', e)}>Drum sequencer</button>
-      <button onclick={(e) => openSequencer('arrangement', e)}>Arrangement</button>
+      <button onclick={(e) => openSequencer('drums', e.detail === 0 ? e.currentTarget : null)}>Drum sequencer</button>
+      <button onclick={(e) => openSequencer('arrangement', e.detail === 0 ? e.currentTarget : null)}>Arrangement</button>
     </div>
     <div class="hb-key-controls" hidden={handheld && !showKeys}>
       {#key keySynth}

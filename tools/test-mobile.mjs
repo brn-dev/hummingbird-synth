@@ -19,7 +19,12 @@ const param = (p, key) => p.locator(`.hb-stage [data-param="${key}"]`).first();
 const mod = (p) => p.getByRole('region', { name: 'Modulation dock' });
 const value = (p, key) => p.evaluate((k) => window.__synth.getParam(k), key);
 const held = (p) => p.evaluate(() => window.__synth.synth.heldNotes.length);
-const workspace = (p, value) => p.getByLabel('Workspace', { exact: true }).selectOption(value);
+const workspaceNames = { design: 'Sound Design', effects: 'Effects', performance: 'Performance', modulation: 'Modulation', sequence: 'Sequencer' };
+const workspaceMenu = (p) => p.getByRole('dialog', { name: 'Open a workspace' });
+async function workspace(p, value) {
+  await button(p, 'Workspace').tap();
+  await workspaceMenu(p).getByRole('button', { name: workspaceNames[value], exact: true }).tap();
+}
 const chooseModule = (p, value) => p.getByLabel('Module', { exact: true }).selectOption(value);
 const warp = (p) => p.locator('.osc summary', { hasText: /^Warp$/ });
 function wavetable() {
@@ -102,6 +107,50 @@ try {
   console.log('PASS eight viewports, mobile editing space, and collapsed controls');
   if (process.env.HB_SHOTS_ONLY) process.exitCode = 0;
   else {
+    const foldable = await browser.newContext({ viewport: { width: 700, height: 800 }, hasTouch: true, isMobile: true });
+    const foldPage = await open(foldable);
+    await chooseModule(foldPage, 'lfo');
+    await foldPage.getByRole('region', { name: 'LFO panel', exact: true }).waitFor();
+    await workspace(foldPage, 'design');
+    await foldPage.getByRole('region', { name: 'Oscillator A panel', exact: true }).waitFor();
+    await workspace(foldPage, 'modulation');
+    await foldPage.getByRole('region', { name: 'LFO panel', exact: true }).waitFor();
+    await workspace(foldPage, 'sequence');
+    await foldPage.getByRole('region', { name: 'Piano roll panel', exact: true }).waitFor();
+    for (const name of ['Arrangement', 'Drum sequencer']) {
+      await button(foldPage, 'Workspace').tap();
+      await workspaceMenu(foldPage).getByRole('button', { name, exact: true }).tap();
+      await foldPage.getByRole('region', { name: `${name} panel`, exact: true }).waitFor();
+      await button(foldPage, 'Exit full screen').tap();
+      await foldPage.getByRole('region', { name: 'Piano roll panel', exact: true }).waitFor();
+    }
+    // Older versions saved the last browsed panel. The default view leaves that layout intact.
+    await workspace(foldPage, 'design');
+    await foldPage.evaluate(() => {
+      const key = 'hummingbird.workspaces';
+      const data = JSON.parse(localStorage.getItem(key));
+      const design = data.workspaces.find((item) => item.id === 'design');
+      design.layouts.expanded.panels[0] = 'lfo';
+      design.mobileSplit = true;
+      localStorage.setItem(key, JSON.stringify(data));
+    });
+    await foldPage.reload();
+    await foldPage.getByRole('region', { name: 'LFO panel', exact: true }).waitFor();
+    await button(foldPage, 'Workspace').tap();
+    await button(foldPage, 'Open default panels').tap();
+    await foldPage.getByRole('region', { name: 'Oscillator A panel', exact: true }).waitFor();
+    assert.equal(await foldPage.getByLabel('Second module', { exact: true }).inputValue(), 'filter1');
+    assert.equal(await foldPage.evaluate(() => JSON.parse(localStorage.getItem('hummingbird.workspaces')).workspaces
+      .find((item) => item.id === 'design').layouts.expanded.panels[0]), 'lfo');
+    await button(foldPage, 'Workspace').focus();
+    await foldPage.keyboard.press('Enter');
+    await workspaceMenu(foldPage).waitFor();
+    await foldPage.keyboard.press('Escape');
+    await workspaceMenu(foldPage).waitFor({ state: 'hidden' });
+    assert.equal(await button(foldPage, 'Workspace').evaluate((element) => element === document.activeElement), true);
+    await foldable.close();
+    console.log('PASS workspace reselection, default-panel recovery, and direct arrangement and drum links');
+
     const context = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
     const p = await open(context);
     await enable(p);
@@ -111,7 +160,7 @@ try {
     await button(p, 'Full screen Oscillator A').tap();
     assert.ok((await stage.boundingBox()).y < normalTop - 60);
     assert.equal(await p.locator('.hb-header').isVisible(), false);
-    assert.equal(await p.getByLabel('Workspace', { exact: true }).isVisible(), false);
+    assert.equal(await button(p, 'Workspace').isVisible(), false);
     assert.equal(await p.locator('.hb-footer').isVisible(), false);
     await button(p, 'Keys').tap();
     await p.getByRole('group', { name: 'Keyboard', exact: true }).waitFor();
