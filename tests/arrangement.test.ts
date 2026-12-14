@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { canPlace, decodeProject, firstSpace, lastBar, newProject, prepareTrack, type Placement } from '../web/src/arrangement/project';
+import { canPlace, decodeProject, firstSpace, lastBar, newProject, prepareTrack, trackNoteCount, type Placement } from '../web/src/arrangement/project';
+import { CLIP_NOTES } from '../web/src/state/seq';
 
 const clip = (id: string, start: number, bars = 1): Placement => ({
   id, name: id, start, bars, notes: [
@@ -39,5 +40,17 @@ describe('timeline clips', () => {
     expect(saved.tracks[0].sound.preset).not.toBe(saved.tracks[1].sound.preset);
     expect(saved.tracks[0].clips.map((c) => c.id)).toEqual(['a', 'b']);
     expect(saved.tracks[1].clips[0].notes).toEqual(project.tracks[1].clips[0].notes);
+  });
+
+  it('preserves oversized legacy note data so it can be edited back into the playback budget', () => {
+    const project = newProject();
+    const legacy = clip('legacy', 0);
+    legacy.notes = Array.from({ length: CLIP_NOTES + 1 }, () => ({ ...legacy.notes[0] }));
+    project.tracks[0].clips = [legacy];
+    const [restored] = decodeProject(project).tracks;
+    expect(trackNoteCount(restored)).toBe(CLIP_NOTES + 1);
+    expect(() => prepareTrack(restored, 1)).toThrow(/more than/);
+    restored.clips[0].notes.pop();
+    expect(prepareTrack(restored, 1).notes).toHaveLength(CLIP_NOTES);
   });
 });

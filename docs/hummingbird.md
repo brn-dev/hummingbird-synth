@@ -61,7 +61,7 @@ Mobile Web MIDI, operating-system audio interruption and installation prompts de
 
 The mobile suite checks all eight requested sizes from 320 × 640 through 1920 × 1080. It exercises full-screen editors, vertical scrolling without changing controls, pinning in both directions, cross-module modulation, simultaneous two-note touch and parameter editing, pointer cancellation, transport resizes with the same audio context and worklet, custom layout persistence, Classic switching, preset compatibility, custom WAV persistence, one-shot modulation and offline production use.
 
-`node tools/test-arrangement.mjs` checks the production arrangement on a phone and foldable viewport, including two synth tracks sounding together, clip placement and offline restoration.
+`node tools/test-arrangement.mjs` checks the production arrangement on phone and foldable viewports, including two synth tracks sounding together, clip placement and offline restoration. `node tools/test-arrangement-review.mjs` covers editing, keyboard focus and saving with two tabs open. `node tools/test-arrangement-clock.mjs` exercises transport timing, Link and engine recovery.
 
 | Check | Result on the Windows development host |
 |---|---|

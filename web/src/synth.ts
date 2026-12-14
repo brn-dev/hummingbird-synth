@@ -6,7 +6,7 @@ import { PARAMS, PARAM_ID, type ParamKey } from './gen/params';
 import { DEBUG, TEL, TEL_COUNT, TAP, type CmdWriter, type TapName } from './gen/protocol';
 import { EngineHost, type SharedOutput } from './audio/host';
 import { DrumSessionState } from './drums/session';
-import { BLOCK_FRAMES, BLOCK_MAX_TAPS } from './audio/block';
+import { BLOCK_MAX_TAPS, type ClockAnchor } from './audio/block';
 import { toNorm, toPlain } from './state/param-math';
 import { ParamBank } from './state/bank';
 import { TableStore } from './state/tables';
@@ -36,6 +36,8 @@ import { hybridize, type HybridOptions } from './state/hybrid';
 import { Link } from './sync/link';
 
 export type SynthStatus = 'idle' | 'starting' | 'running' | 'suspended' | 'error';
+export type ClockUpdate = { type: 'anchor'; anchor: ClockAnchor } | { type: 'tempo'; frame: number; bpm: number };
+const BPM = PARAMS[PARAM_ID['global.bpm']];
 
 interface Held {
   note: number;
@@ -77,6 +79,10 @@ export class Synth implements MidiSink {
   /** Recording into a clip: its slot and where each held key started (in beats). */
   recording: { slot: number; open: Map<string, { start: number; beat: number; velocity: number }> } | null = null;
   private transportSubs = new Set<() => void>();
+  private readonly clockSubs = new Set<(update: ClockUpdate) => void>();
+  private transportOwner: ((play: boolean) => void) | null = null;
+  private anchoring = false;
+  private readonly recoverySubs = new Set<() => void>();
   readonly target: PatchTarget;
   readonly history: History;
   /** The current preset: its metadata and where it came from ("" for none). */
@@ -150,8 +156,11 @@ export class Synth implements MidiSink {
     this.target = { bank: this.bank, matrix: this.matrix, lfo: this.lfo, remap: this.remap, fx: this.fx, arp: this.arp, clips: this.clips };
     this.history = new History(this.target);
     this.bank.onAny((id, v) => {
-      const frame = this.paramFrame;
+      if (id === BPM.id && this.anchoring) return;
+      const tempo = id === BPM.id && this.clockSubs.size > 0;
+      const frame = this.paramFrame || (tempo ? this.host?.frameAhead() ?? 0 : 0);
       this.host?.send((w) => w.setParam(frame, id, this.clipSuppressed && id === PARAM_ID['clip.enable'] ? 0 : v));
+      if (tempo) for (const fn of this.clockSubs) fn({ type: 'tempo', frame, bpm: toPlain(BPM, v) });
     });
     this.link = new Link(this, !sharedOutput);
     const mpeOn = () => {
@@ -235,7 +244,10 @@ export class Synth implements MidiSink {
     this.starting = (async () => {
       try {
         const host = await EngineHost.create({
-          onTrap: () => this.resync(),
+          onTrap: () => {
+            this.resync();
+            for (const fn of this.recoverySubs) fn();
+          },
           onFatal: (msg) => {
             this.error = msg;
             this.setStatus('error');
@@ -302,6 +314,11 @@ export class Synth implements MidiSink {
     if (this.guardTimer) clearInterval(this.guardTimer);
     this.host?.disconnect();
     this.host = null;
+  }
+
+  onEngineRecovery(fn: () => void): () => void {
+    this.recoverySubs.add(fn);
+    return () => this.recoverySubs.delete(fn);
   }
 
   /** Four times a second: the CPU guard's reading (the worklet measures the load over the same quarter second). */
@@ -795,10 +812,32 @@ export class Synth implements MidiSink {
   }
   /** Start or stop the transport (clips play while it runs); while linked, for the whole group. */
   transport(play: boolean): void {
-    if (this.link.linked) this.link.request({ kind: play ? 'play' : 'stop' });
+    if (this.transportOwner) this.transportOwner(play);
+    else if (this.link.linked) this.link.request({ kind: play ? 'play' : 'stop' });
     else this.host?.send((w) => w.transport(0, play ? 1 : 0));
     if (!play) this.stopRecording();
     for (const fn of this.transportSubs) fn();
+  }
+
+  /** While arranging, all local transport requests go through the shared project clock. */
+  ownTransport(fn: (play: boolean) => void): () => void {
+    this.transportOwner = fn;
+    return () => { if (this.transportOwner === fn) this.transportOwner = null; };
+  }
+
+  onClock(fn: (update: ClockUpdate) => void): () => void {
+    this.clockSubs.add(fn);
+    return () => this.clockSubs.delete(fn);
+  }
+
+  setClockAnchor(anchor: ClockAnchor): void {
+    this.anchoring = true;
+    try { this.setParam('global.bpm', toNorm(BPM, anchor.bpm)); }
+    finally { this.anchoring = false; }
+    const tempoValue = this.bank.get(BPM.id);
+    const applied = { ...anchor, bpm: toPlain(BPM, tempoValue) };
+    this.host?.anchor(applied, BPM.id, tempoValue);
+    for (const fn of this.clockSubs) fn({ type: 'anchor', anchor: applied });
   }
 
   /** Set a parameter so it lands in the engine at `frame` (a linked tempo change, on the timeline's moment). */
@@ -832,7 +871,7 @@ export class Synth implements MidiSink {
     if (!h) return 0;
     const bpm = toPlain(PARAMS[PARAM_ID['global.bpm']], this.bank.get(PARAM_ID['global.bpm']));
     // the telemetry is from the end of the newest block rendered; the listener is behind that
-    const rendered = h.frame + BLOCK_FRAMES;
+    const rendered = h.frame;
     return h.tel[TEL.beat] + ((h.heardFrame() - rendered) / h.ctx.sampleRate) * (bpm / 60);
   }
 

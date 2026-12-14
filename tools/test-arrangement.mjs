@@ -91,10 +91,10 @@ try {
   console.log('PASS two independent synth nodes play different clips on the same audio clock');
 
   await button('Duplicate').tap();
-  await button('Synth 2, Clip 2, bar 2').waitFor();
+  await button('Synth 2, Clip 1, bar 2').waitFor();
   await button('Move clip').tap();
   await button('Synth 1, empty bar 3').tap();
-  await button('Synth 1, Clip 2, bar 3').waitFor();
+  await button('Synth 1, Clip 1, bar 3').waitFor();
   await button('Mute').tap();
   assert.equal(await button('Mute').getAttribute('aria-pressed'), 'true');
   await p.setViewportSize({ width: 700, height: 800 });
@@ -117,7 +117,7 @@ try {
   await context.setOffline(true);
   await p.reload();
   await open();
-  await button('Synth 1, Clip 2, bar 3').waitFor();
+  await button('Synth 1, Clip 1, bar 3').waitFor();
   await button('Synth 2, Clip 1, bar 1').waitFor();
   await button('Select Pads').waitFor();
   await button('Play arrangement').tap();

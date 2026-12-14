@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DrumMixer, type DrumPlayback } from '../web/src/audio/worklet/drums';
+import { DrumMixer, type DrumOnset, type DrumPlayback } from '../web/src/audio/worklet/drums';
 
 function drumSetup(length = 16) {
   const mixer = new DrumMixer(48000);
@@ -14,14 +14,20 @@ function drumSetup(length = 16) {
   return { mixer, settings };
 }
 
-function block(mixer: DrumMixer, endBeat: number, playing = true) {
+function block(mixer: DrumMixer, endBeat: number, playing = true, onset?: DrumOnset) {
   const left = new Float32Array(128);
   const right = new Float32Array(128);
-  mixer.mix(left, right, playing, endBeat);
+  mixer.mix(left, right, playing, endBeat, onset);
   return { left, right };
 }
 
 describe('drum transport', () => {
+  it('plays the downbeat at the exact offset when launching in a later bar', () => {
+    const { mixer } = drumSetup();
+    const { left } = block(mixer, 4 + 96 / 48000 * 2, true, { beat: 4, offset: 32 });
+    expect(left.findIndex((v) => v > 0)).toBe(32);
+  });
+
   it('starts on beat zero, places later hits within the audio quantum and repeats the loop', () => {
     const { mixer } = drumSetup();
     const delta = 128 / 48000 * 2;

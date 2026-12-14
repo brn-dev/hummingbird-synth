@@ -5,7 +5,7 @@
 import processorUrl from './worklet/processor.ts?worker&url';
 import engineUrl from '../../wasm/engine.wasm?url';
 import { ABI_HASH, CmdWriter, TAP_NAMES, TEL, type TapName } from '../gen/protocol';
-import { BLOCK_BYTES, BLOCK_FRAMES, HDR, POOL_SIZE, TAPS_AT, TEL_AT, type FromWorklet, type ToWorklet } from './block';
+import { BLOCK_BYTES, BLOCK_FRAMES, HDR, POOL_SIZE, TAPS_AT, TEL_AT, type ClockAnchor, type FromWorklet, type ToWorklet } from './block';
 import { TapStore } from './taps';
 import type { DrumPlayback } from './worklet/drums';
 
@@ -52,6 +52,8 @@ export class EngineHost {
   private flushQueued = false;
   private readonly ready: Promise<void>;
   private readonly listeners = new Set<() => void>();
+  private disconnected = false;
+  private closeTimer?: ReturnType<typeof setTimeout>;
 
   private constructor(
     readonly ctx: AudioContext,
@@ -61,8 +63,23 @@ export class EngineHost {
     let resolve!: () => void;
     let reject!: (e: Error) => void;
     this.ready = new Promise<void>((res, rej) => ((resolve = res), (reject = rej)));
+    let failed = false;
+    const fatal = (message: string) => {
+      if (failed || this.disconnected) return;
+      failed = true;
+      console.error(`engine failed: ${message}`);
+      reject(new Error(message));
+      this.events.onFatal?.(message);
+    };
+    node.onprocessorerror = () => fatal('The audio worklet stopped unexpectedly.');
     node.port.onmessage = (e: MessageEvent<ArrayBuffer | FromWorklet>) => {
       const d = e.data;
+      if (!(d instanceof ArrayBuffer) && d.t === 'disposed') {
+        clearTimeout(this.closeTimer);
+        node.port.close();
+        return;
+      }
+      if (this.disconnected) return;
       if (d instanceof ArrayBuffer) return this.onBlock(d);
       switch (d.t) {
         case 'ready':
@@ -75,9 +92,7 @@ export class EngineHost {
           this.events.onTrap?.(d.msg, d.traps);
           break;
         case 'fatal':
-          console.error(`engine failed: ${d.msg}`);
-          reject(new Error(d.msg));
-          this.events.onFatal?.(d.msg);
+          fatal(d.msg);
           break;
         case 'log':
           console.warn(d.msg);
@@ -93,6 +108,7 @@ export class EngineHost {
     if (!window.isSecureContext) throw new Error('audio needs a secure page (https or localhost)');
     const ctx = shared?.ctx ?? new AudioContext({ latencyHint: 'interactive' });
     let node: AudioWorkletNode | undefined;
+    let host: EngineHost | undefined;
     try {
       if (!ctx.audioWorklet) throw new Error('this browser has no AudioWorklet support');
       const wasm = await installEngine(ctx);
@@ -102,25 +118,38 @@ export class EngineHost {
         outputChannelCount: [2],
         processorOptions: { wasm },
       });
-      const host = new EngineHost(ctx, node, events);
+      host = new EngineHost(ctx, node, events);
       await host.ready;
       node.connect(shared?.destination ?? ctx.destination);
       return host;
     } catch (error) {
-      node?.port.close();
+      if (host) host.disconnect();
+      else node?.port.close();
       if (!shared) await ctx.close().catch(() => {});
       throw error;
     }
   }
 
   disconnect(): void {
+    if (this.disconnected) return;
+    this.disconnected = true;
+    this.node.port.postMessage({ t: 'dispose' } satisfies ToWorklet);
     this.node.disconnect();
-    this.node.port.close();
+    this.closeTimer = setTimeout(() => this.node.port.close(), 500);
     this.listeners.clear();
   }
 
+  anchor(anchor: ClockAnchor, tempoParam: number, tempoValue: number): void {
+    this.flush();
+    this.post({ t: 'clock', anchor, tempoParam, tempoValue });
+  }
+
+  frameAhead(): number {
+    return Math.ceil((this.ctx.currentTime + 0.045) * this.ctx.sampleRate / 128) * 128;
+  }
+
   private post(msg: ToWorklet, transfer: Transferable[] = []): void {
-    this.node.port.postMessage(msg, transfer);
+    if (!this.disconnected) this.node.port.postMessage(msg, transfer);
   }
 
   /** Append commands; they're sent together at the end of the current task. */

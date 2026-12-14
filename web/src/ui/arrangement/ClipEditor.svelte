@@ -6,10 +6,11 @@
   import PianoRoll from '../seq/PianoRoll.svelte';
 
   let { timeline, trackId, clip, close }: {
-    timeline: Timeline; trackId: string; clip: Placement; close: () => void;
+    timeline: Timeline; trackId: string; clip: Placement; close: (viaKeyboard: boolean) => void;
   } = $props();
   const store = new ClipStore();
   let bar = $state(0);
+  let editor: HTMLElement;
   let synced = untrack(() => clip);
   let reloading = false;
   store.load(0, { ...emptyClip(), notes: synced.notes, length: synced.bars * BEATS_PER_BAR });
@@ -25,15 +26,24 @@
     if (bar >= next.bars) bar = next.bars - 1;
   });
 
-  onMount(() => store.subscribe(() => {
-    if (reloading) return;
-    const next = { ...clip, notes: store.clips[0].notes.map((n) => ({ ...n })) };
-    synced = next;
-    timeline.editClip(trackId, next);
-  }));
+  onMount(() => {
+    if (document.activeElement === document.body) editor.focus({ preventScroll: true });
+    const unsubscribe = store.subscribe(() => {
+      if (reloading) return;
+      const next = { ...clip, notes: store.clips[0].notes.map((n) => ({ ...n })) };
+      if (timeline.editClip(trackId, next, `notes:${clip.id}`)) {
+        synced = next;
+      } else {
+        reloading = true;
+        store.load(0, { ...emptyClip(), notes: clip.notes, length: clip.bars * BEATS_PER_BAR });
+        reloading = false;
+      }
+    });
+    return () => { unsubscribe(); timeline.endEdit(); };
+  });
 
-  function resize(bars: number) {
-    if (!timeline.editClip(trackId, { ...clip, bars })) timeline.report('Another clip is in the way.');
+  function resize(select: HTMLSelectElement) {
+    if (!timeline.editClip(trackId, { ...clip, bars: Number(select.value) })) select.value = String(clip.bars);
   }
 
   function position(): number {
@@ -42,13 +52,17 @@
   }
 </script>
 
-<section class="clip-editor" aria-label="Arrangement clip editor">
+<section class="clip-editor" aria-label="Arrangement clip editor" tabindex="-1" bind:this={editor}>
   <div class="hb-row heading">
-    <button onclick={close}>Timeline</button>
+    <button onclick={(e) => close(e.detail === 0)}>Timeline</button>
     <input aria-label="Clip name" value={clip.name} maxlength="40"
-      onchange={(e) => timeline.editClip(trackId, { ...clip, name: nameFor(e.currentTarget.value, clip.name) })} />
+      onchange={(e) => {
+        const name = nameFor(e.currentTarget.value, clip.name);
+        e.currentTarget.value = name;
+        timeline.editClip(trackId, { ...clip, name });
+      }} />
     <label>Length
-      <select aria-label="Clip length" value={clip.bars} onchange={(e) => resize(Number(e.currentTarget.value))}>
+      <select aria-label="Clip length" value={clip.bars} onchange={(e) => resize(e.currentTarget)}>
         {#each Array.from({ length: MAX_CLIP_BARS }, (_, i) => i + 1) as bars (bars)}
           <option value={bars}>{bars} {bars === 1 ? 'bar' : 'bars'}</option>
         {/each}
@@ -64,6 +78,8 @@
   {/if}
   <div class="roll">
     <PianoRoll slot={0} source={store} {position}
+      allowNotes={(count) => timeline.canAddNotes(trackId, count)}
+      onEditEnd={() => timeline.endEdit()}
       beatWindow={{ start: bar * BEATS_PER_BAR, length: BEATS_PER_BAR }}
       preview={(note, velocity) => void timeline.audition(trackId, note, velocity).catch((e) => timeline.report(e.message))} />
   </div>

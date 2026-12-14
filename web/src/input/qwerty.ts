@@ -29,9 +29,13 @@ function typing(e: KeyboardEvent): boolean {
 }
 
 /** Start listening; returns a function that stops and releases held keys. */
-export function installQwerty(target: QwertyTarget, onChange?: (s: QwertyState) => void): () => void {
+export function installQwerty(target: QwertyTarget | ((note: number, velocity: number) => () => void), onChange?: (s: QwertyState) => void): () => void {
   const state: QwertyState = { octave: 4, velocity: 0.8 };
-  const held = new Map<string, number>(); // key code -> note it started
+  const held = new Map<string, () => void>();
+  const press = typeof target === 'function' ? target : (note: number, velocity: number) => {
+    target.noteOn(note, velocity);
+    return () => target.noteOff(note);
+  };
 
   const down = (e: KeyboardEvent) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e)) return;
@@ -40,8 +44,7 @@ export function installQwerty(target: QwertyTarget, onChange?: (s: QwertyState) 
       if (held.has(e.code)) return;
       const note = 12 * (state.octave + 1) + off;
       if (note < 0 || note > 127) return;
-      held.set(e.code, note);
-      target.noteOn(note, state.velocity);
+      held.set(e.code, press(note, state.velocity));
       e.preventDefault();
       return;
     }
@@ -65,13 +68,13 @@ export function installQwerty(target: QwertyTarget, onChange?: (s: QwertyState) 
     onChange?.({ ...state });
   };
   const up = (e: KeyboardEvent) => {
-    const note = held.get(e.code);
-    if (note === undefined) return;
+    const release = held.get(e.code);
+    if (!release) return;
     held.delete(e.code);
-    target.noteOff(note);
+    release();
   };
   const releaseAll = () => {
-    for (const note of held.values()) target.noteOff(note);
+    for (const release of held.values()) release();
     held.clear();
   };
 

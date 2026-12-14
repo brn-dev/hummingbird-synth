@@ -8,6 +8,7 @@
 
 import { normalCode } from '../../../server/protocol';
 import { PARAM_ID, PARAMS } from '../gen/params';
+import { CONST } from '../gen/protocol';
 import { toPlain } from '../state/param-math';
 import type { Synth } from '../synth';
 import { LinkChannel, tabPort } from './channel';
@@ -370,6 +371,14 @@ export class Link {
     return toPlain(PARAMS[BPM], this.synth.bank.get(BPM));
   }
 
+  /** A member joining an already-running group needs the group's current scheduled anchor. */
+  syncClock(): boolean {
+    const timeline = this.group?.timeline;
+    if (!timeline?.playing) return false;
+    this.follow(timeline);
+    return true;
+  }
+
   /**
    * Put this engine on the timeline: its tempo, and the beat at the frame
    * that's heard at the timeline's moment (or now, if that has passed: the
@@ -389,17 +398,18 @@ export class Link {
       const tl = off ? { ...t, at: t.at - off } : t;
       const now = sessionNow();
       const at = Math.max(tl.at, now);
-      const frame = h.heardFrame() + Math.round(((at - now + this.nudge) * h.ctx.sampleRate) / 1000);
+      const intendedFrame = h.heardFrame() + Math.round(((at - now + this.nudge) * h.ctx.sampleRate) / 1000);
+      const frame = Math.max(0, Math.ceil(intendedFrame / CONST.subBlock) * CONST.subBlock);
+      const alignedAt = at + ((frame - intendedFrame) * 1000) / h.ctx.sampleRate;
+      const beat = beatAt(tl, at);
       this.applying = true;
       try {
-        this.synth.setParamAt(frame, 'global.bpm', tl.bpm);
+        this.synth.setClockAnchor({ frame, beat, bpm: tl.bpm, playing: tl.playing });
       } finally {
         this.applying = false;
       }
-      const beat = beatAt(tl, at);
-      this.lastAnchor = { at, frame, beat, offset: off };
+      this.lastAnchor = { at: alignedAt, frame, beat, offset: off };
       this.lastDrift = 0;
-      h.send((w) => w.setTimeline(frame, beat, 1, tl.playing ? 1 : 0));
     }
     this.emit();
   }

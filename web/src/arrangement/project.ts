@@ -36,7 +36,7 @@ export interface Project {
   tracks: Track[];
 }
 
-const STORAGE_KEY = 'hummingbird.arrangement';
+export const PROJECT_STORAGE_KEY = 'hummingbird.arrangement';
 const record = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 const clamp = (n: unknown, min: number, max: number, fallback: number) =>
   typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
@@ -74,6 +74,15 @@ export function notesIn(placement: Placement): ClipNote[] {
   }));
 }
 
+export function trackNoteCount(track: Track): number {
+  let count = 0;
+  for (const clip of track.clips) {
+    const duration = clip.bars * BEATS_PER_BAR;
+    for (const note of clip.notes) if (note.start < duration) count++;
+  }
+  return count;
+}
+
 export function prepareTrack(track: Track, bars: number): Clip {
   const notes = track.clips.flatMap((clip) => notesIn(clip).map((note) => ({
     ...note, start: note.start + clip.start * BEATS_PER_BAR,
@@ -84,7 +93,7 @@ export function prepareTrack(track: Track, bars: number): Clip {
 
 function readNotes(raw: unknown): ClipNote[] {
   if (!Array.isArray(raw)) return [];
-  return raw.slice(0, CLIP_NOTES).flatMap((value) => {
+  return raw.flatMap((value) => {
     const n = record(value);
     if (typeof n.start !== 'number' || typeof n.length !== 'number' || !Number.isFinite(n.start) ||
       !Number.isFinite(n.length) || n.start < 0 || n.start >= MAX_CLIP_BARS * BEATS_PER_BAR || n.length <= 0) return [];
@@ -97,7 +106,7 @@ function readNotes(raw: unknown): ClipNote[] {
 export function decodeProject(raw: unknown): Project {
   const data = record(raw);
   if (data.version !== 1 || !Array.isArray(data.tracks)) return newProject();
-  const project: Project = { version: 1, bpm: whole(data.bpm, 20, 300, 120), loop: data.loop !== false, tracks: [] };
+  const project: Project = { version: 1, bpm: clamp(data.bpm, 20, 300, 120), loop: data.loop !== false, tracks: [] };
   const trackIds = new Set<string>();
   const clipIds = new Set<string>();
   for (const value of data.tracks.slice(0, MAX_TRACKS)) {
@@ -128,15 +137,16 @@ export function decodeProject(raw: unknown): Project {
   return project;
 }
 
-export function readProject(): Project {
-  try { return decodeProject(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')); } catch { return newProject(); }
+export function readProject(snapshot: string | null): Project {
+  try { return decodeProject(JSON.parse(snapshot ?? 'null')); } catch { return newProject(); }
 }
 
-export function writeProject(project: Project): boolean {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
-    return true;
-  } catch {
-    return false;
-  }
+export function projectSnapshot(): string | null {
+  return localStorage.getItem(PROJECT_STORAGE_KEY);
+}
+
+export function writeProject(project: Project): string {
+  const snapshot = JSON.stringify(project);
+  localStorage.setItem(PROJECT_STORAGE_KEY, snapshot);
+  return snapshot;
 }

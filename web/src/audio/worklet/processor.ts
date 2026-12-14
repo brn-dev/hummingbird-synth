@@ -8,8 +8,9 @@
 // block comes back from the main thread.
 
 import { ABI_HASH, CmdWriter, TEL } from '../../gen/protocol';
-import { BLOCK_FRAMES, BLOCK_MAX_TAPS, HDR, TAPS_AT, TEL_AT, UPLOAD_CHUNK, views, type BlockViews, type FromWorklet, type ToWorklet } from '../block';
-import { DrumMixer } from './drums';
+import { BLOCK_FRAMES, BLOCK_MAX_TAPS, HDR, TAPS_AT, TEL_AT, UPLOAD_CHUNK, views, type BlockViews, type ClockAnchor, type FromWorklet, type ToWorklet } from '../block';
+import { DrumMixer, type DrumOnset } from './drums';
+
 
 // AudioWorkletGlobalScope globals, declared here so the DOM typings stay
 // untouched (they would clash with a global worklet lib).
@@ -84,12 +85,15 @@ function ascii(b: Uint8Array): string {
 }
 
 class WtProcessor extends AudioWorkletProcessor {
-  private readonly module: WebAssembly.Module;
+  private readonly module!: WebAssembly.Module;
   private ex!: EngineExports;
   private mem!: WebAssembly.Memory;
   private buf!: ArrayBuffer;
   private resizable = false;
   private dead = false;
+  private disposed = false;
+  private readonly anchors: ClockAnchor[] = [];
+  private wasPlaying = false;
 
   // views into wasm memory, sized for one render quantum
   private quantum = 128;
@@ -124,8 +128,8 @@ class WtProcessor extends AudioWorkletProcessor {
     const opts = options.processorOptions as { wasm: ArrayBuffer };
     this.port.onmessage = (e: MessageEvent) => this.onMessage(e.data);
     this.port.onmessageerror = () => this.post({ t: 'log', msg: 'worklet: a message from the main thread could not be deserialized' });
-    this.module = new WebAssembly.Module(opts.wasm);
     try {
+      this.module = new WebAssembly.Module(opts.wasm);
       this.instantiate();
       this.warmUp();
       this.post({ t: 'ready', abi: this.ex.wt_abi_hash() >>> 0, sampleRate });
@@ -215,6 +219,23 @@ class WtProcessor extends AudioWorkletProcessor {
     switch (d.t) {
       case 'cmd':
         if (!this.dead) this.pushCmd(new Uint8Array(d.b));
+        break;
+      case 'clock':
+        if (!this.dead) {
+          const a = d.anchor;
+          this.localCmd((w) => {
+            w.setParam(a.frame, d.tempoParam, d.tempoValue);
+            if (a.restart) w.setTimeline(a.frame, a.beat, 1, 0);
+            w.setTimeline(a.frame, a.beat, 1, a.playing ? 1 : 0);
+          });
+          this.anchors.push(a);
+          this.anchors.sort((a, b) => a.frame - b.frame);
+        }
+        break;
+      case 'dispose':
+        this.disposed = true;
+        this.post({ t: 'disposed' });
+        this.port.close();
         break;
       case 'taps':
         this.tapMask = limitMask(d.mask);
@@ -314,6 +335,8 @@ class WtProcessor extends AudioWorkletProcessor {
     }
     this.traps++;
     this.drums.resetClock();
+    this.anchors.length = 0;
+    this.wasPlaying = false;
     this.uploads = []; // they point into the old instance; the host resends its tables
     try {
       this.instantiate();
@@ -325,6 +348,7 @@ class WtProcessor extends AudioWorkletProcessor {
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    if (this.disposed) return false;
     const out = outputs[0];
     const L = out[0];
     const R = out[1] ?? out[0];
@@ -347,7 +371,22 @@ class WtProcessor extends AudioWorkletProcessor {
       this.ex.wt_render(n, currentFrame);
       L.set(this.outL);
       if (R !== L) R.set(this.outR);
-      if (this.drums.mix(L, R, this.tel[TEL.playing] >= 0.5, this.tel[TEL.beat])) {
+      const playing = this.tel[TEL.playing] >= 0.5;
+      let onset: DrumOnset | undefined;
+      let before = this.wasPlaying;
+      while (this.anchors.length && this.anchors[0].frame < currentFrame + n) {
+        const anchor = this.anchors.shift()!;
+        if (!anchor.playing) onset = undefined;
+        else if (!before || anchor.restart) {
+          onset = {
+            beat: anchor.beat + Math.max(0, currentFrame - anchor.frame) * anchor.bpm / (60 * sampleRate),
+            offset: Math.max(0, anchor.frame - currentFrame),
+          };
+        }
+        before = anchor.playing;
+      }
+      this.wasPlaying = playing;
+      if (this.drums.mix(L, R, playing, this.tel[TEL.beat], onset)) {
         let l = 0;
         let r = 0;
         for (let i = 0; i < n; i++) {

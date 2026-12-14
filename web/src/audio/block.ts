@@ -16,6 +16,14 @@
 import { TEL } from '../gen/protocol';
 import type { DrumPlayback } from './worklet/drums';
 
+export interface ClockAnchor {
+  frame: number;
+  beat: number;
+  bpm: number;
+  playing: boolean;
+  restart?: boolean;
+}
+
 export const BLOCK_FRAMES = 1024;
 export const BLOCK_MAX_TAPS = 16;
 export const POOL_SIZE = 8;
@@ -47,6 +55,8 @@ export function views(buf: ArrayBuffer): BlockViews {
 // Messages between the host and the processor.
 export type ToWorklet =
   | { t: 'cmd'; b: ArrayBuffer }
+  | { t: 'clock'; anchor: ClockAnchor; tempoParam: number; tempoValue: number }
+  | { t: 'dispose' }
   | { t: 'taps'; mask: number }
   | { t: 'pool'; bufs: ArrayBuffer[] }
   | { t: 'drums'; playback: DrumPlayback }
@@ -72,6 +82,7 @@ export const UPLOAD_CHUNK = 512 * 1024;
 
 export type FromWorklet =
   | { t: 'ready'; abi: number; sampleRate: number }
+  | { t: 'disposed' }
   | { t: 'trap'; msg: string; traps: number }
   | { t: 'fatal'; msg: string }
   | { t: 'log'; msg: string };

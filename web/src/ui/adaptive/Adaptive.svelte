@@ -63,6 +63,7 @@
   let playControls = $state(false);
   let matrixCount = $state(synth.matrix.used);
   let rows = $state<number | null>(null);
+  let sequencerTrigger: HTMLElement | null = null;
   const layout = $derived<Layout>(width < 620 ? 'compact' : width >= 1060 && width / height >= 1.28 ? 'desktop' : 'expanded');
   const handheld = $derived(layout !== 'desktop');
   const fullScreen = $derived(handheld && mobileFocus);
@@ -80,7 +81,8 @@
   const visible = $derived(editorView.osc !== null && handheld && (fullScreen || !split) ? ['wavetable'] as PanelId[] :
     focusPanel ? [focusPanel] : editorAdjacent ? [oscPanel(editorView.osc ?? selectedOsc), 'wavetable'] as PanelId[] :
     handheld && !split ? arrangement.panels.slice(0, 1) : arrangement.panels);
-  const keySynth = $derived(visible.includes('arrangement') ? $project.monitor : synth);
+  const inProject = $derived(visible.includes('arrangement') && !browse.open && !edit && !focusMod && sampleEditor.osc === null);
+  const keySynth = $derived(inProject ? $project.monitor : synth);
   const stacked = $derived(arrangement.axis === 'rows' || (arrangement.axis === 'auto' && width < 720 && height > width * 1.22));
   const activePanel = $derived(arrangement.panels[target] ?? arrangement.panels[0]);
   const selectedSource = $derived(SOURCES[ui.source]);
@@ -108,8 +110,13 @@
     const offs = [
       synth.onStatus((status) => audio = status),
       synth.matrix.subscribe(() => matrixCount = synth.matrix.used),
-      installSpace(() => synth.toggleTransport()),
-      installQwerty({ noteOn: (n, v) => synth.noteOn(n, v), noteOff: (n) => synth.noteOff(n) }),
+      installSpace(() => { if (inProject || $project.status !== 'idle') project.toggle(); else synth.toggleTransport(); }),
+      installQwerty((note, velocity) => {
+        const owner = keySynth;
+        if (!owner) return () => {};
+        const id = owner.noteOn(note, velocity);
+        return () => owner.releaseNote(id);
+      }),
     ];
     let last = 0;
     offs.push(onFrame((now) => {
@@ -126,13 +133,16 @@
       else if (ui.inspector) ui.inspector = null;
       else if (fullScreen) exitFullScreen();
       else if (focusMod) focusMod = false;
-      else if (focusPanel) focusPanel = null;
+      else if (focusPanel) exitFullScreen();
     };
     window.addEventListener('resize', resize);
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
     window.addEventListener('keydown', escape);
     window.addEventListener('pagehide', project.flush);
+    window.addEventListener('storage', project.onStorage);
+    const flushWhenHidden = () => { if (document.visibilityState === 'hidden') project.flush(); };
+    document.addEventListener('visibilitychange', flushWhenHidden);
     return () => {
       project.dispose();
       offs.forEach((f) => f());
@@ -141,6 +151,8 @@
       window.removeEventListener('keydown', unlock);
       window.removeEventListener('keydown', escape);
       window.removeEventListener('pagehide', project.flush);
+      window.removeEventListener('storage', project.onStorage);
+      document.removeEventListener('visibilitychange', flushWhenHidden);
     };
   });
 
@@ -229,8 +241,14 @@
     mobileFocus = false;
     focusPanel = null;
     focusMod = false;
+    const trigger = sequencerTrigger;
+    sequencerTrigger = null;
+    if (trigger) void tick().then(() => {
+      if (trigger.isConnected && !trigger.closest('[hidden]')) trigger.focus({ preventScroll: true });
+    });
   }
-  function openSequencer(panel: 'drums' | 'arrangement') {
+  function openSequencer(panel: 'drums' | 'arrangement', event: MouseEvent) {
+    sequencerTrigger = event.detail === 0 ? event.currentTarget as HTMLElement : null;
     editorView.close();
     sampleEditor.close();
     browse.open = false;
@@ -384,7 +402,7 @@
                 {#if i === 1 && !editorAdjacent}<button aria-label="Lock secondary panel" aria-pressed={arrangement.locked} onclick={() => arrangement.locked = !arrangement.locked}>{arrangement.locked ? 'Locked' : 'Lock'}</button>{/if}
                 {#if handheld}
                   {@render screenActions(PANELS[id], () => { focusPanel = id; enterFullScreen(); })}
-                {:else}<button class="hb-focus" title={focusPanel ? 'Restore panels' : 'Expand panel'} aria-label={focusPanel ? 'Restore panels' : `Expand ${PANELS[id]}`} onclick={() => focusPanel = focusPanel ? null : id}>
+                {:else}<button class="hb-focus" title={focusPanel ? 'Restore panels' : 'Expand panel'} aria-label={focusPanel ? 'Restore panels' : `Expand ${PANELS[id]}`} onclick={() => { if (focusPanel) exitFullScreen(); else focusPanel = id; }}>
                   <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d={focusPanel ? 'M2 6h4V2m8 4h-4V2m4 8h-4v4m-8-4h4v4' : 'M6 2H2v4m8-4h4v4m0 4v4h-4m-8-4v4h4'} fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>{/if}
               </div>
@@ -451,8 +469,8 @@
     <div class="hb-play-controls" hidden={handheld && (fullScreen || !playControls)}>
       {#if handheld && playControls}<Transport />{/if}
       <Audition {synth} />
-      <button onclick={() => openSequencer('drums')}>Drum sequencer</button>
-      <button onclick={() => openSequencer('arrangement')}>Arrangement</button>
+      <button onclick={(e) => openSequencer('drums', e)}>Drum sequencer</button>
+      <button onclick={(e) => openSequencer('arrangement', e)}>Arrangement</button>
     </div>
     <div class="hb-key-controls" hidden={handheld && !showKeys}>
       {#key keySynth}

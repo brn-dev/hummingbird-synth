@@ -21,6 +21,7 @@ interface Voice {
 }
 
 const STEPS_PER_BEAT = 4;
+export interface DrumOnset { beat: number; offset: number }
 const limit = (v: number) => Math.abs(v) <= 0.9 ? v : Math.sign(v) * (0.9 + 0.1 * Math.tanh((Math.abs(v) - 0.9) * 10));
 
 /** Mix one-shots directly in the synth's render callback, using the engine's beat at the end of each quantum. */
@@ -72,14 +73,15 @@ export class DrumMixer {
     voice.audition = audition;
   }
 
-  mix(left: Float32Array, right: Float32Array, playing: boolean, endBeat: number): boolean {
+  mix(left: Float32Array, right: Float32Array, playing: boolean, endBeat: number, onset?: DrumOnset): boolean {
     const settings = this.playback;
     if (playing) {
       const maxAdvance = left.length / this.sampleRate * 8 + 0.001;
       const moved = endBeat - this.previousBeat;
       let start = this.previousBeat;
-      if (start < 0 || moved < 0 || moved > maxAdvance) {
-        start = endBeat <= maxAdvance ? 0 : endBeat;
+      const offsetBase = onset?.offset ?? 0;
+      if (onset || start < 0 || moved < 0 || moved > maxAdvance) {
+        start = onset?.beat ?? (endBeat <= maxAdvance ? 0 : endBeat);
         this.nextStep = Math.ceil(start * STEPS_PER_BEAT);
         this.stopSequence();
       }
@@ -90,7 +92,7 @@ export class DrumMixer {
           if (settings?.enabled) {
             const step = this.nextStep % settings.steps;
             const fraction = (this.nextStep / STEPS_PER_BEAT - start) / (endBeat - start);
-            const offset = Math.max(0, Math.min(n - 1, Math.round(fraction * n)));
+            const offset = Math.max(offsetBase, Math.min(n - 1, offsetBase + Math.round(fraction * (n - offsetBase))));
             for (let row = 0; row < DRUM_ROWS.length; row++) {
               const strength = settings.hits[row * settings.steps + step];
               if (strength > 0) this.hit(settings.sounds[row], strength * DRUM_ROWS[row].gain, offset, false);

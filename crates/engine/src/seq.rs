@@ -763,8 +763,7 @@ impl Seq {
             if song_start.is_some() {
                 // with the transport: where it would be had it played from the top (the song's
                 // beat 0), so instances that join mid-way play in step
-                let len = (self.clips[s].length as f64).max(1e-3);
-                self.clip_start = (start / len + 1e-9).floor() * len;
+                self.clip_start = 0.0;
             }
             self.pending = None;
         }
@@ -976,6 +975,18 @@ mod tests {
         assert_eq!(run(&mut s, &p, 24_000), vec![(0, 60), (9_000, 61), (12_000, 62), (21_000, 63)]);
         assert_eq!(swung(0.3, 0.0), 0.3);
         assert!((swung(0.125, 0.125) - 0.1875).abs() < 1e-12 && (swung(0.49, 0.125) - (0.375 + 0.24 * 0.5)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn extending_a_joined_loop_keeps_its_song_origin() {
+        let mut s = Seq::default();
+        let p = SeqParams { arp_on: false, clip_on: true, ..params() };
+        let downbeat = ClipNote { start: 0.0, len: 0.25, key: 60, velocity: 1.0, chance: 1.0, bend: 0.0 };
+        s.set_clip(0, &[downbeat], 4.0);
+        s.set_timeline(0, 4.0, 1.0, true, &mut Events::default());
+        assert_eq!(run(&mut s, &p, 24_000), vec![(0, 60)]);
+        s.set_clip(0, &[downbeat, ClipNote { start: 6.0, key: 67, ..downbeat }], 8.0);
+        assert_eq!(run(&mut s, &p, 72_000), vec![(24_000, 67)]);
     }
 
     #[test]

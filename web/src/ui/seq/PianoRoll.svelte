@@ -18,10 +18,12 @@
   import { adaptiveControls } from '../adaptive/instrument.svelte';
   import { ScrollGesture } from '../touch-gesture';
 
-  let { slot, grid = 0.25, color = 'var(--macro)', source, preview, position, beatWindow }: {
+  let { slot, grid = 0.25, color = 'var(--macro)', source, preview, position, beatWindow, allowNotes, onEditEnd }: {
     slot: number; grid?: number; color?: string; source?: ClipStore;
     preview?: (note: number, velocity: number) => void; position?: () => number;
     beatWindow?: { start: number; length: number };
+    allowNotes?: (count: number) => boolean;
+    onEditEnd?: () => void;
   } = $props();
   const synth = getContext<Synth>('synth');
   const store = $derived(source ?? synth.clips);
@@ -42,6 +44,7 @@
   let zoomed = $state(false);
   let page = $state(0);
   let velocity = $state(0.8);
+  let wheelCommit: ReturnType<typeof setTimeout> | undefined;
   const high = $derived(low + rows - 1);
   const fit = (s: number) => {
     const keys = store.clips[s].notes.map((n) => n.key);
@@ -70,6 +73,7 @@
       }
     });
     return () => {
+      if (wheelCommit) clearTimeout(wheelCommit);
       off();
       offF();
       resize.disconnect();
@@ -107,7 +111,8 @@
   }
 
   function commit() {
-    if (!source) synth.history.commit();
+    if (source) onEditEnd?.();
+    else synth.history.commit();
   }
 
   function draw(): void {
@@ -177,6 +182,11 @@
   let drag: { i: number; pointer: number; mode: 'move' | 'size'; dBeat: number; orig: ClipNote; group: { note: ClipNote; start: number; key: number }[] } | null = null;
   function onpointerdown(e: PointerEvent): void {
     if (e.button !== 0 || drag || mode === 'scroll') return;
+    if (wheelCommit) {
+      clearTimeout(wheelCommit);
+      wheelCommit = undefined;
+      commit();
+    }
     if (adaptive && gesture.defer(e)) return;
     editAt(e, true);
   }
@@ -184,7 +194,10 @@
     const p = at(e);
     const i = hit(p);
     if (mode === 'erase' || (i >= 0 && e.altKey)) {
-      if (i >= 0) store.edit(slot, (c) => c.notes.splice(i, 1));
+      if (i >= 0) {
+        store.edit(slot, (c) => c.notes.splice(i, 1));
+        if (source) commit();
+      }
       return;
     }
     if (adaptive && mode === 'select') {
@@ -192,8 +205,8 @@
       const n = clip().notes[i];
       if (!selection.has(n)) { selection = new Set([...selection, n]); return; }
     }
-    if (capture) canvas!.setPointerCapture(e.pointerId);
     if (i >= 0) {
+      if (capture) canvas!.setPointerCapture(e.pointerId);
       const n = clip().notes[i];
       const endPx = ((n.start + n.length - origin()) / span()) * canvas!.getBoundingClientRect().width;
       const r = canvas!.getBoundingClientRect();
@@ -203,7 +216,8 @@
         orig: { ...n }, group: group.map((note) => ({ note, start: note.start, key: note.key })) };
     } else {
       const start = Math.max(0, Math.floor(p.beat / grid) * grid);
-      if (start >= clip().length) return;
+      if (start >= clip().length || allowNotes?.(1) === false) return;
+      if (capture) canvas!.setPointerCapture(e.pointerId);
       store.edit(slot, (c) => c.notes.push({ start, length: grid, key: p.key, velocity, chance: 1, bend: 0 }));
       drag = { i: clip().notes.length - 1, pointer: e.pointerId, mode: 'size', dBeat: 0, orig: { ...clip().notes[clip().notes.length - 1] }, group: [] };
       audition(p.key, velocity);
@@ -244,20 +258,23 @@
   }
   function paste(notes: ClipNote[], offset: number) {
     if (!notes.length) return;
+    const length = clip().length;
+    const added = notes.flatMap((note) => note.start + offset >= length ? [] : [{ ...note, start: Math.max(0, note.start + offset) }]);
+    if (!added.length || allowNotes?.(added.length) === false) return;
     store.edit(slot, (c) => {
-      const added = notes.flatMap((note) => note.start + offset >= c.length ? [] : [{ ...note, start: Math.max(0, note.start + offset) }]);
       c.notes.push(...added);
       selection = new Set(added);
     });
     commit();
   }
-  function updateSelection(change: (n: ClipNote) => void) {
+  function updateSelection(change: (n: ClipNote) => void, finish = true) {
     store.edit(slot, (c) => c.notes.forEach((n) => { if (selection.has(n)) change(n); }));
-    commit();
+    if (finish || !source) commit();
   }
   const under = () => clip().notes.findIndex((n) => n.key === cursor.key && cursor.beat >= n.start - 1e-9 && cursor.beat < n.start + n.length - 1e-9);
   const noteName = (k: number) => `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][k % 12]}${Math.floor(k / 12) - 1}`;
   function onkeydown(e: KeyboardEvent): void {
+    if (e.target !== e.currentTarget) return;
     const len = clip().length;
     if (beatWindow && (cursor.beat < beatWindow.start || cursor.beat >= beatWindow.start + beatWindow.length)) {
       cursor = { ...cursor, beat: beatWindow.start };
@@ -285,7 +302,7 @@
       case 'Enter':
       case ' ':
         if (i >= 0) store.edit(slot, (c) => c.notes.splice(i, 1));
-        else {
+        else if (allowNotes?.(1) !== false) {
           store.edit(slot, (c) => c.notes.push({ start: cursor.beat, length: grid, key: cursor.key, velocity: 0.8, chance: 1, bend: 0 }));
           audition(cursor.key, 0.8);
         }
@@ -297,6 +314,7 @@
       default:
         return;
     }
+    if (source) commit();
     e.preventDefault();
     e.stopPropagation();
   }
@@ -314,6 +332,10 @@
     const i = hit(at(e));
     if (i >= 0) {
       store.edit(slot, (c) => (c.notes[i].velocity = Math.min(1, Math.max(0.05, c.notes[i].velocity - e.deltaY / 1000))));
+      if (source) {
+        clearTimeout(wheelCommit);
+        wheelCommit = setTimeout(() => { wheelCommit = undefined; commit(); }, 400);
+      }
       return;
     }
     scrolled += e.deltaY;
@@ -345,9 +367,9 @@
       <button onclick={() => low = Math.max(0, low - 12)} aria-label="Scroll piano roll down an octave">↓</button>
       {#if !beatWindow}<button aria-pressed={zoomed} onclick={() => zoomed = !zoomed}>Zoom</button>{/if}
       {#if zoomed && !beatWindow}<button onclick={() => page = 1 - page}>{page ? 'Earlier' : 'Later'}</button>{/if}
-      <label>Velocity <TouchRange min="0.05" max="1" step="0.01" value={velocity} oninput={(e) => {
+      <label>Velocity <TouchRange min="0.05" max="1" step="0.01" value={velocity} onchange={source ? commit : undefined} oninput={(e) => {
         velocity = e.currentTarget.valueAsNumber;
-        if (selection.size) updateSelection((note) => note.velocity = velocity);
+        if (selection.size) updateSelection((note) => note.velocity = velocity, false);
       }} /></label>
       <details>
         <summary>Edit notes</summary>
@@ -357,7 +379,10 @@
           <button disabled={!clipboard.length} onclick={() => paste(clipboard, origin() - Math.min(...clipboard.map((n) => n.start)))}>Paste</button>
           <button disabled={!selection.size} onclick={() => paste([...selection], grid)}>Duplicate</button>
           <button disabled={!selection.size} onclick={() => updateSelection((n) => n.start = Math.min(clip().length - grid / 4, snap(n.start, false)))}>Quantize</button>
-          <button disabled={!selection.size} onclick={() => store.edit(slot, (c) => c.notes = c.notes.filter((n) => !selection.has(n)))}>Delete</button>
+          <button disabled={!selection.size} onclick={() => {
+            store.edit(slot, (c) => c.notes = c.notes.filter((n) => !selection.has(n)));
+            if (source) commit();
+          }}>Delete</button>
         </div>
       </details>
     </div>

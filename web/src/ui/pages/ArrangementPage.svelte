@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getContext, onMount } from 'svelte';
+  import { getContext, onMount, tick } from 'svelte';
   import { BEATS_PER_BAR, MAX_BARS, MAX_CLIP_BARS, MAX_TRACKS, canPlace, lastBar, nameFor, type Placement, type Track } from '../../arrangement/project';
   import { Timeline } from '../../arrangement/timeline';
   import type { Entry } from '../../state/library';
@@ -16,11 +16,12 @@
   let trackId = $state('');
   let clipId = $state('');
   let bar = $state(0);
-  let launchBar = $state(0);
   let liveBar = $state(-1);
   let editing = $state(false);
   let moving = $state(false);
   let changingSound = $state(false);
+  let linked = $state(timeline.primary.link.linked);
+  let editorPanel: HTMLElement;
   const count = $derived(width >= 535 ? 8 : 4);
   const firstBar = $derived(Math.floor(bar / count) * count);
   const visible = $derived(Array.from({ length: count }, (_, i) => firstBar + i));
@@ -30,11 +31,14 @@
   const factoryPresets = $derived(presets.filter((entry) => entry.factory));
   const endBar = $derived(lastBar($timeline.project));
 
-  $effect(() => { if (launchBar >= endBar) launchBar = endBar - 1; });
-
   onMount(() => {
     let active = true;
     void timeline.selectMonitor(track.id).catch((e) => timeline.report(e.message));
+    const focus = document.activeElement;
+    if (focus === document.body || focus?.closest('[hidden]') ||
+      (focus?.matches(':focus-visible') && focus.closest('.hb-play-controls'))) {
+      editorPanel.focus({ preventScroll: true });
+    }
     let offLibrary: (() => void) | undefined;
     void timeline.primary.openLibrary().then((lib) => {
       if (!active) return;
@@ -43,10 +47,12 @@
       offLibrary = lib.subscribe(read);
     }).catch((e) => timeline.report(e.message));
     const offFrame = onFrame(() => liveBar = Math.floor(timeline.beat() / BEATS_PER_BAR));
+    const offLink = timeline.primary.link.subscribe(() => linked = timeline.primary.link.linked);
     return () => {
       active = false;
       offLibrary?.();
       offFrame();
+      offLink();
       timeline.clearMonitor();
       timeline.flush();
     };
@@ -54,10 +60,7 @@
 
   $effect(() => {
     if ($timeline.project.tracks.some((entry) => entry.id === trackId)) return;
-    trackId = $timeline.project.tracks[0].id;
-    clipId = '';
-    editing = false;
-    moving = false;
+    choose($timeline.project.tracks[0]);
   });
 
   function choose(entry: Track) {
@@ -71,7 +74,7 @@
   function chooseBar(entry: Track, at: number, found?: Placement) {
     if (moving && clip) {
       const moved = clip.id;
-      if (!timeline.move(track.id, clip, entry.id, at)) return timeline.report('Choose an empty space long enough for the clip.');
+      if (!timeline.move(track.id, clip, entry.id, at)) return;
       if (track.id !== entry.id) choose(entry);
       clipId = moved;
       bar = at;
@@ -92,10 +95,11 @@
       const existing = timeline.primary.clips.clips[slot];
       length = Math.ceil(existing.length / BEATS_PER_BAR);
       if (length > MAX_CLIP_BARS) return timeline.report(`Choose a synth clip of up to ${MAX_CLIP_BARS} bars.`);
-      notes = existing.notes;
+      notes = existing.notes.filter((note) => note.start < existing.length)
+        .map((note) => ({ ...note, length: Math.min(note.length, existing.length - note.start) }));
     }
     const created = timeline.addClip(track.id, bar, length, notes);
-    if (!created) return timeline.report('There is not enough room for the clip.');
+    if (!created) return;
     clipId = created.id;
     editing = true;
   }
@@ -103,15 +107,19 @@
   function duplicate() {
     if (!clip) return;
     const added = timeline.duplicate(track.id, clip);
-    if (!added) return timeline.report('There is no room after this clip.');
+    if (!added) return;
     clipId = added.id;
     bar = added.start;
   }
 
-  async function changeSound(preset?: string) {
+  async function changeSound(preset?: string, select?: HTMLSelectElement) {
+    const key = track.id;
     changingSound = true;
-    try { await timeline.setSound(track.id, preset); }
-    catch (e) { timeline.report(String((e as Error).message)); }
+    try { await timeline.setSound(key, preset); }
+    catch (e) {
+      if (select?.isConnected && track.id === key) select.value = track.sound.preset;
+      timeline.report(String((e as Error).message));
+    }
     finally { changingSound = false; }
   }
 
@@ -119,24 +127,38 @@
     bar = Math.max(0, Math.min(MAX_BARS - 1, firstBar + direction * count));
     if (!moving) clipId = '';
   }
+
+  function closeNotes(viaKeyboard: boolean) {
+    if (clip) bar = clip.start;
+    editing = false;
+    if (viaKeyboard) void tick().then(() => editorPanel.querySelector<HTMLButtonElement>('.cell[aria-pressed=true]')?.focus({ preventScroll: true }));
+  }
 </script>
 
-<section class="panel arrangement" aria-label="Arrangement" bind:clientWidth={width}>
+<section class="panel arrangement" aria-label="Arrangement" tabindex="-1" bind:this={editorPanel} bind:clientWidth={width}>
   <div class="hb-row controls" role="group" aria-label="Arrangement playback">
-    <button class="play" onclick={() => $timeline.status === 'idle' ? void timeline.play(launchBar) : timeline.stop()}>
-      {$timeline.status === 'playing' ? 'Stop arrangement' : $timeline.status === 'starting' ? 'Cancel start' : 'Play arrangement'}
+    <button class="play" disabled={$timeline.status === 'stopping'} onclick={() => timeline.toggle()}>
+      {$timeline.status === 'playing' ? 'Stop arrangement' : $timeline.status === 'starting' ? 'Cancel start' : $timeline.status === 'stopping' ? 'Stopping…' : 'Play arrangement'}
     </button>
     <label>BPM
-      <input type="number" aria-label="Arrangement tempo" min="20" max="300" step="1" value={$timeline.project.bpm}
-        onchange={(e) => timeline.setTempo(e.currentTarget.valueAsNumber)} />
+      <input type="number" aria-label="Arrangement tempo" min="20" max="300" step="any" value={$timeline.project.bpm}
+        onchange={(e) => { e.currentTarget.value = String(timeline.setTempo(e.currentTarget.valueAsNumber)); }} />
     </label>
     <button aria-pressed={$timeline.project.loop} onclick={() => timeline.toggleLoop()}>Loop</button>
+    {#if linked}<span class="feedback">Link uses the shared play position.</span>{/if}
   </div>
   {#if $timeline.message}<p class="feedback" role="status">{$timeline.message}</p>{/if}
+  {#if $timeline.storageConflict}
+    <div class="hb-row controls" role="status">
+      <span class="feedback">Another tab saved a different arrangement.</span>
+      <button onclick={() => timeline.loadSaved()}>Load saved version</button>
+      <button onclick={() => timeline.keepDraft()}>Overwrite with this version</button>
+    </div>
+  {/if}
 
   {#if editing && clip}
     {#key clip.id}
-      <ClipEditor {timeline} trackId={track.id} {clip} close={() => { editing = false; bar = clip!.start; }} />
+      <ClipEditor {timeline} trackId={track.id} {clip} close={closeNotes} />
     {/key}
     <button class="undo" disabled={!$timeline.canUndo} onclick={() => timeline.undoLast()}>Undo</button>
   {:else}
@@ -158,7 +180,7 @@
       <span class="track-heading">Tracks</span>
       {#each visible as at (at)}
         <button class="ruler" class:live={at === liveBar} aria-label={`Play from bar ${at + 1}`}
-          aria-pressed={launchBar === at} disabled={at >= endBar} onclick={() => launchBar = at}>{at + 1}</button>
+          aria-pressed={!linked && $timeline.launchBar === at} disabled={linked || at >= endBar} onclick={() => timeline.setLaunchBar(at)}>{at + 1}</button>
       {/each}
       {#each $timeline.project.tracks as entry, index (entry.id)}
         <button class="track" style:--track-color={tones[index]} aria-pressed={track.id === entry.id} onclick={() => choose(entry)}
@@ -194,7 +216,7 @@
         <button onclick={() => { timeline.removeClip(track.id, clip!.id); clipId = ''; }}>Delete clip</button>
       {:else}
         <button disabled={!canPlace(track, bar, 1)} onclick={() => addClip()}>New clip</button>
-        <button disabled={!canPlace(track, bar, 1)} onclick={() => addClip(true)}>Copy synth clip</button>
+        <button disabled={!canPlace(track, bar, 1)} onclick={() => addClip(true)}>Copy synth notes</button>
       {/if}
     </div>
 
@@ -202,8 +224,10 @@
       <summary>{track.name} settings</summary>
       <div class="hb-row sound-row">
         <label>Sound
-          <select aria-label="Track sound" value={track.sound.preset} disabled={changingSound} onchange={(e) => void changeSound(e.currentTarget.value)}>
-            {#if !track.sound.preset}<option value="">{track.sound.name}</option>{/if}
+          <select aria-label="Track sound" value={track.sound.preset} disabled={changingSound} onchange={(e) => void changeSound(e.currentTarget.value, e.currentTarget)}>
+            {#if !presets.some((entry) => entry.id === track.sound.preset)}
+              <option value={track.sound.preset}>{track.sound.name}</option>
+            {/if}
             {#if userPresets.length}<optgroup label="Your presets">
               {#each userPresets as entry (entry.id)}<option value={entry.id}>{entry.patch.meta.name}</option>{/each}
             </optgroup>{/if}
@@ -218,13 +242,18 @@
         <button aria-pressed={track.mute} onclick={() => timeline.mix(track.id, { mute: !track.mute })}>Mute</button>
         <label>Level
           <TouchRange aria-label="Track level" min="0" max="1" step="0.01" value={track.volume}
+            onchange={() => timeline.endEdit()}
             oninput={(e) => timeline.mix(track.id, { volume: e.currentTarget.valueAsNumber })} />
         </label>
         <button onclick={() => void timeline.audition(track.id, 48).catch((e) => timeline.report(e.message))}>Audition sound</button>
       </div>
       <div class="hb-row track-name">
         <label>Name <input aria-label="Track name" value={track.name} maxlength="40"
-          onchange={(e) => timeline.mix(track.id, { name: nameFor(e.currentTarget.value, track.name) })} /></label>
+          onchange={(e) => {
+            const name = nameFor(e.currentTarget.value, track.name);
+            e.currentTarget.value = name;
+            timeline.mix(track.id, { name });
+          }} /></label>
         <button disabled={$timeline.project.tracks.length <= 1} onclick={() => timeline.removeTrack(track.id)}>Remove track</button>
       </div>
     </details>
