@@ -9,6 +9,7 @@
 
 import { ABI_HASH, CmdWriter, TEL } from '../../gen/protocol';
 import { BLOCK_FRAMES, BLOCK_MAX_TAPS, HDR, TAPS_AT, TEL_AT, UPLOAD_CHUNK, views, type BlockViews, type FromWorklet, type ToWorklet } from '../block';
+import { DrumMixer } from './drums';
 
 // AudioWorkletGlobalScope globals, declared here so the DOM typings stay
 // untouched (they would clash with a global worklet lib).
@@ -100,6 +101,7 @@ class WtProcessor extends AudioWorkletProcessor {
   private tapViews: Float32Array[] = [];
   private tapMask = 0;
   private readonly local = new CmdWriter(4096);
+  private readonly drums = new DrumMixer(sampleRate);
   private uploads: Upload[] = [];
 
   // blocks going back to the main thread
@@ -221,6 +223,15 @@ class WtProcessor extends AudioWorkletProcessor {
       case 'pool':
         for (const b of d.bufs) this.pool.push(views(b));
         break;
+      case 'drums':
+        this.drums.configure(d.playback);
+        break;
+      case 'drum-sample':
+        this.drums.load(d.id, d.left, d.right);
+        break;
+      case 'drum-hit':
+        this.drums.preview(d.id, d.row);
+        break;
       case 'table':
       case 'frame':
       case 'sample':
@@ -302,6 +313,7 @@ class WtProcessor extends AudioWorkletProcessor {
       // the old instance is unusable; keep the JS error text
     }
     this.traps++;
+    this.drums.resetClock();
     this.uploads = []; // they point into the old instance; the host resends its tables
     try {
       this.instantiate();
@@ -333,9 +345,19 @@ class WtProcessor extends AudioWorkletProcessor {
     try {
       const t0 = Date.now();
       this.ex.wt_render(n, currentFrame);
-      this.cpuMs += Date.now() - t0;
       L.set(this.outL);
       if (R !== L) R.set(this.outR);
+      if (this.drums.mix(L, R, this.tel[TEL.playing] >= 0.5, this.tel[TEL.beat])) {
+        let l = 0;
+        let r = 0;
+        for (let i = 0; i < n; i++) {
+          l = Math.max(l, Math.abs(L[i]));
+          r = Math.max(r, Math.abs(R[i]));
+        }
+        this.tel[TEL.peakL] = l;
+        this.tel[TEL.peakR] = r;
+      }
+      this.cpuMs += Date.now() - t0;
       this.collect(n);
     } catch (e) {
       L.fill(0);

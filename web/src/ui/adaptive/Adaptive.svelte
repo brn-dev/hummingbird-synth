@@ -43,7 +43,7 @@
   ];
   const colors: Partial<Record<PanelId, string>> = {
     a: 'var(--osc-a)', b: 'var(--osc-b)', c: 'var(--osc-c)', filter1: 'var(--filter)', filter2: 'var(--filter)',
-    env: 'var(--env)', lfo: 'var(--lfo)', macro: 'var(--macro)', pins: 'var(--accent)', effects: 'var(--fx)',
+    env: 'var(--env)', lfo: 'var(--lfo)', macro: 'var(--macro)', pins: 'var(--accent)', effects: 'var(--fx)', drums: 'var(--accent)',
   };
   let width = $state(window.innerWidth);
   let height = $state(window.innerHeight);
@@ -222,6 +222,15 @@
     mobileFocus = false;
     focusPanel = null;
     focusMod = false;
+  }
+  function openDrums() {
+    editorView.close();
+    sampleEditor.close();
+    browse.open = false;
+    edit = false;
+    focusMod = false;
+    focusPanel = 'drums';
+    if (handheld) enterFullScreen();
   }
 </script>
 
@@ -435,6 +444,7 @@
     <div class="hb-play-controls" hidden={handheld && (fullScreen || !playControls)}>
       {#if handheld && playControls}<Transport />{/if}
       <Audition {synth} />
+      <button onclick={openDrums}>Drum sequencer</button>
     </div>
     <div class="hb-key-controls" hidden={handheld && !showKeys}>
       <PerformanceKeys {synth} size={showKeys ? current.keyboard : 'hidden'} compact={layout === 'compact'} {handheld} onsize={(value) => current.keyboard = value} />

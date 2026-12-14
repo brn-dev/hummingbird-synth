@@ -14,6 +14,7 @@
 //       ...  f32  taps: BLOCK_FRAMES floats per tap in the mask
 
 import { TEL } from '../gen/protocol';
+import type { DrumPlayback } from './worklet/drums';
 
 export const BLOCK_FRAMES = 1024;
 export const BLOCK_MAX_TAPS = 16;
@@ -48,6 +49,9 @@ export type ToWorklet =
   | { t: 'cmd'; b: ArrayBuffer }
   | { t: 'taps'; mask: number }
   | { t: 'pool'; bufs: ArrayBuffer[] }
+  | { t: 'drums'; playback: DrumPlayback }
+  | { t: 'drum-sample'; id: string; left: Float32Array; right?: Float32Array }
+  | { t: 'drum-hit'; id: string; row: number }
   /** A whole mip-mapped table for an oscillator (frames × frameStride floats). */
   | { t: 'table'; osc: number; frames: number; data: ArrayBuffer }
   /** One mip-mapped frame to overwrite in an oscillator's table. */

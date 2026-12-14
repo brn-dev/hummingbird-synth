@@ -5,6 +5,7 @@
 import { PARAMS, PARAM_ID, type ParamKey } from './gen/params';
 import { DEBUG, TEL, TEL_COUNT, TAP, type CmdWriter, type TapName } from './gen/protocol';
 import { EngineHost } from './audio/host';
+import { DrumSessionState } from './drums/session';
 import { BLOCK_FRAMES, BLOCK_MAX_TAPS } from './audio/block';
 import { toNorm, toPlain } from './state/param-math';
 import { ParamBank } from './state/bank';
@@ -124,6 +125,7 @@ export class Synth implements MidiSink {
   /** The wheels as last moved (by MIDI or on screen): bend -1..1, mod 0..1. */
   readonly wheels = { bend: 0, mod: 0 };
   host: EngineHost | null = null;
+  readonly drums = new DrumSessionState();
   status: SynthStatus = 'idle';
   error = '';
 
@@ -237,11 +239,13 @@ export class Synth implements MidiSink {
               this.link.leave();
               void this.host.ctx.close().catch(() => {});
               this.host = null;
+              this.drums.attach(null);
               this.starting = null;
             }
           },
         });
         this.host = host;
+        this.drums.attach(host);
         this.tables.attach(host);
         this.noise.attach(host);
         this.ir.attach(host, host.ctx.sampleRate);

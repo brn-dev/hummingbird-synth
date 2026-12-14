@@ -7,6 +7,7 @@ import engineUrl from '../../wasm/engine.wasm?url';
 import { ABI_HASH, CmdWriter, TAP_NAMES, TEL, type TapName } from '../gen/protocol';
 import { BLOCK_BYTES, BLOCK_FRAMES, HDR, POOL_SIZE, TAPS_AT, TEL_AT, type FromWorklet, type ToWorklet } from './block';
 import { TapStore } from './taps';
+import type { DrumPlayback } from './worklet/drums';
 
 export interface HostEvents {
   /** The engine trapped and restarted empty; resend the patch. */
@@ -131,6 +132,20 @@ export class EngineHost {
     const data = audio.slice().buffer;
     this.flush();
     this.post({ t: 'sample', slot, frames: audio.length, rate, data }, [data]);
+  }
+
+  configureDrums(playback: DrumPlayback): void {
+    this.post({ t: 'drums', playback });
+  }
+
+  loadDrum(id: string, audio: AudioBuffer): void {
+    const left = audio.getChannelData(0).slice();
+    const right = audio.numberOfChannels > 1 ? audio.getChannelData(1).slice() : undefined;
+    this.post({ t: 'drum-sample', id, left, right }, right ? [left.buffer, right.buffer] : [left.buffer]);
+  }
+
+  previewDrum(id: string, row: number): void {
+    this.post({ t: 'drum-hit', id, row });
   }
 
   /** Give an oscillator a packed recording (Sample and Granular types). The data is copied; null removes it. */

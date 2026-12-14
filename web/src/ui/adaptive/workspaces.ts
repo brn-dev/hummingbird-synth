@@ -6,7 +6,7 @@ export const PANELS = {
   a: 'Oscillator A', b: 'Oscillator B', c: 'Oscillator C', sub: 'Sub', noise: 'Noise',
   filter1: 'Filter 1', filter2: 'Filter 2', env: 'Envelopes', lfo: 'LFO', macro: 'Macros',
   pins: 'Quick Edit', effects: 'Effects rack', matrix: 'Modulation matrix', wavetable: 'Wavetable editor',
-  clip: 'Piano roll', arp: 'Arpeggiator', mix: 'Routing', flow: 'Signal flow', voice: 'Voicing', global: 'Global',
+  clip: 'Piano roll', drums: 'Drum sequencer', arp: 'Arpeggiator', mix: 'Routing', flow: 'Signal flow', voice: 'Voicing', global: 'Global',
   xy: 'XY pad',
 } as const;
 export type Panel = keyof typeof PANELS;

@@ -425,6 +425,56 @@ try {
     await p.waitForFunction(() => window.__synth.synth.clips.clips[0].notes.length === 0);
     console.log('PASS full-screen piano roll on a foldable, touch draw and erase, and clip audition');
 
+    await p.setViewportSize({ width: 360, height: 640 });
+    await button(p, 'Playback').tap();
+    await button(p, 'Drum sequencer').tap();
+    const drummer = p.getByRole('region', { name: 'Drum sequencer', exact: true });
+    await drummer.waitFor();
+    assert.equal(await p.locator('.hb-header').isVisible(), false);
+    const kit = drummer.getByLabel('Drum kit', { exact: true });
+    for (const id of ['synthwave', 'future', 'preview', 'boom-bap', 'dubstep', 'dnb']) {
+      await kit.selectOption(id);
+      assert.equal(await p.evaluate(() => window.__synth.synth.drums.prepare()), true, id);
+    }
+    await button(p, 'Load Drum & bass groove at 174 BPM').tap();
+    await p.waitForFunction(() => Math.round(window.__synth.getPlain('global.bpm')) === 174);
+    await button(p, 'Keys').tap();
+    await button(p, 'Clear pattern').tap();
+    const firstKick = button(p, 'Kick, step 1');
+    assert.equal(await firstKick.getAttribute('aria-pressed'), 'false');
+    await button(p, 'Undo pattern').tap();
+    assert.equal(await firstKick.getAttribute('aria-pressed'), 'true');
+    await button(p, 'Clear pattern').tap();
+    const original = await p.evaluate(() => JSON.stringify(window.__synth.synth.drums.pattern));
+    await drummer.getByText('Kit sounds', { exact: true }).tap();
+    await body.evaluate((element) => { element.scrollTop = 0; });
+    const pad = await point(firstKick, 9, 0.45);
+    const drumScrollTop = await body.evaluate((element) => element.scrollTop);
+    await swipeUp(pad);
+    await p.waitForFunction((y) => document.querySelector('.hb-panelbody').scrollTop > y + 8, drumScrollTop);
+    assert.equal(await p.evaluate(() => JSON.stringify(window.__synth.synth.drums.pattern)), original);
+    await firstKick.tap();
+    await button(p, 'Beats 3–4').tap();
+    await drummer.getByLabel('Drum loop length').selectOption('4');
+    await button(p, 'Bar 4').tap();
+    await button(p, 'Beats 3–4').tap();
+    await button(p, 'Snare, step 57').tap();
+    await drummer.getByLabel('Kick sound', { exact: true }).selectOption('x0x-kick');
+    await button(p, 'Bar 1').tap();
+    assert.equal(await firstKick.getAttribute('aria-pressed'), 'true');
+    await p.waitForFunction(() => window.__synth.synth.telemetry().peakL < 0.005);
+    await button(p, 'Play drums').tap();
+    await p.waitForFunction(() => {
+      const synth = window.__synth.synth;
+      const t = synth.telemetry();
+      return synth.playing && t.peakL > 0.02 && t.voicesActive === 0;
+    });
+    await button(p, 'Exit full screen').tap();
+    assert.equal(await p.evaluate(() => window.__synth.synth.playing && window.__synth.synth.drums.enabled), true);
+    await p.getByRole('group', { name: 'Transport', exact: true }).getByRole('button', { name: 'Stop', exact: true }).tap();
+    await p.waitForFunction(() => !window.__synth.synth.playing);
+    console.log('PASS all drum kits, custom four-bar pattern, safe touch scrolling and background audio');
+
     await p.evaluate(() => navigator.serviceWorker.ready);
     const installed = await p.evaluate(async () => {
       const link = document.querySelector('link[rel="manifest"]');
@@ -446,6 +496,11 @@ try {
     await context.setOffline(true);
     await p.reload();
     await enable(p);
+    await p.evaluate(async () => {
+      const drums = window.__synth.synth.drums;
+      if (!await drums.prepare() || drums.bars !== 4 || drums.sounds[0] !== 'x0x-kick' ||
+        drums.pattern[0][0] === 0 || drums.pattern[1][56] === 0) throw new Error('The saved drum loop did not load offline');
+    });
     await workspace(p, 'design');
     await chooseModule(p, 'a');
     assert.equal(await p.getByLabel('Osc A source', { exact: true }).count(), 1);
