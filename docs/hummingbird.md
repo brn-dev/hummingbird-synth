@@ -1,85 +1,65 @@
-# Hummingbird Synth
+# Hummingbird Synth user guide
 
-Hummingbird adapts birdsynth for sound design on narrow touchscreens and book-style foldables. Sound Design opens Oscillator A on handheld screens. Use **Split** on an unfolded display to show the second panel. The desktop workspace shows the oscillator, filter and envelope together. The interface keeps a single synth instance while panels change.
+**[Launch Hummingbird Synth](https://brn-dev.github.io/hummingbird-synth/)**
 
-## Play and edit
+## Play on a phone, foldable, or desktop
 
-- On a phone or foldable, tap the audio status button to enable the engine. Open **Keys** to play or switch to **Performance**, where the keyboard opens by default. Open **Playback** for transport, recording and audition. The keyboard options control range, velocity, wheels, MIDI, scales and latch mode. **Panic** releases active notes.
-- On handheld screens, the workspace menu above the editor opens saved layouts and has shortcuts to **Arrangement** and **Drum sequencer**. Change modules from the editor heading while you browse. Choose the workspace again to return to its saved panels, or **Open default panels** to see a built-in workspace's original view. Use **Layout** to save panel changes. On desktop, select a panel title to direct module shortcuts to that panel. With multiple panels visible, the corner icon expands a panel and **Lock** protects the second panel.
-- Tap **Full screen** in a phone or foldable editor to give it the whole app viewport. An open keyboard stays available. **Keys** toggles it from the full-screen header and **Done** restores the workspace.
-- Swipe sideways on a dial to adjust it with touch. Swipe vertically to scroll, even when your finger starts on a dial. The strip down the right edge of handheld editors is clear for scrolling. Tap a value for exact entry. With a mouse, drag vertically or use the wheel. The arrow keys adjust the focused dial, Shift gives precision, and a double-click resets it.
-- With a mouse, double-click an empty piano-roll cell to add a note. Drag a note's body to change its time or pitch and drag either edge to resize it. Drag a box or Shift-click to select several notes. The wheel scrolls through pitches. On touchscreens the roll starts in **Scroll**. Switch to **Draw** to add notes or **Select** to pick one. Tap a note before dragging it, and swipe on the grid around it to scroll. For freehand waveforms and curves, tap **Edit graph** to draw and **Finish editing** to return to scrolling.
-- Open **Playback → Drum sequencer** for a drum loop that follows the synth's tempo and transport. Tap a grid cell to add or remove a hit. **Accent** toggles the hit between normal and stronger. Tap an instrument name to hear it, or open **Kit sounds** to swap individual samples. Choose one, two, or four bars, or use **Load groove** to load the kit's two-bar pattern and tempo. **Done** returns to the synth while the drums keep playing. The current drum arrangement and level are saved in this browser independently of synth presets.
-- Open **Playback → Arrangement** for up to eight synth tracks across 32 bars. Double-click an empty bar to create a clip or double-click a clip to edit its notes. On touch, select a bar or clip to reveal **New clip** and **Edit notes**. Drag a clip to move it and use its right-edge grip to change its length. With a mouse, drag between tracks. On touch, use **Move clip** to place a clip on another track. Tap a bar number to set the playback start. Each track has its own sound, level and mute. Choose a preset or tap **Use current sound** to capture your edited synth patch. **Keys** plays the selected track while the arrangement is open. The project saves in this browser, and enabled drums follow its transport and tempo. During playback, the CPU display estimates the share of the real-time audio budget used by the synth tracks and drums. It turns yellow at high load or when the browser reports an audio dropout.
-- Tap a parameter's pin or use its context menu. Open **Quick Edit**, or choose **Performance**. **Edit pins** includes a searchable parameter picker and lets you order, name, size, group and color controls. A custom slider range affects gestures. The underlying parameter keeps its full range for numeric entry and patch loading.
-- Choose **Global** for a reusable board or **Patch** to associate pins with the current preset. Save a draft as a library preset to give it a durable identity. Save templates from **Edit pins**. Use **Export with pins** in the preset browser for a portable preset with patch pins and embedded wavetable assets. **Export** produces the standard birdsynth file.
-- Open **Modulation**, select a source, tap **Assign**, then touch a highlighted dial. Use the resulting inspector to adjust its depth or pin the depth to Quick Edit. Continue through other modules with the same source, then tap **Cancel**. The route indicator opens a destination or source inspector. Choose **Edit source** to open the curve on a handheld screen, or use the Modulation workspace for the full matrix.
-- In the drawable LFO editor, use **Add**, **Move**, **Erase** and **Bend**. **Snap** uses sixteenths along time and eighths along the value axis. **Edit point numerically** edits position, value and segment curvature. Copy and paste curves between LFOs. The **Env** trigger mode plays the drawn curve once from its phase offset and holds the terminal value until the next trigger. Reverse holds the first point. Rate and BPM sync come from the engine's existing controls.
-- **Layout** edits the workspace for each viewport class. It includes panel ordering, placement and proportions, keyboard size and dock preferences. You can create, rename, duplicate, delete, reorder, reset, import and export workspaces. Outside the editor, panel order and proportions are protected while you play.
+1. Tap **Enable audio** and open **Keys**. On a handheld screen, the **Performance** workspace opens the keyboard for you. Use **Options** on the keyboard to change its range, velocity, wheels, scales, or latch mode. **Panic** releases held notes.
+2. Change workspaces from the menu above the editor. On a narrow screen, **Sound Design** starts with Oscillator A. Pick another module from the panel heading. On a wider handheld screen, **Split** opens the second panel. On desktop, select a panel title before using a module shortcut to replace that panel.
+3. Use **Full screen** for more editing room. **Keys** toggles the keyboard in full screen, and **Done** returns to the workspace.
 
-## Build and serve
+On a computer keyboard, `A` through `'` play the white keys and `W E T Y U O P` play the black keys. `Z` and `X` change the octave. `C` and `V` change velocity. MIDI controllers work in browsers with Web MIDI support.
 
-```sh
-npm ci
-npm run build
-npm run preview
-```
+### Touch and mouse controls
 
-Use the pinned Rust toolchain from `rust-toolchain.toml` with its `wasm32-unknown-unknown` target. Node 26 is the most suitable version for running the entire upstream test suite. For an optimized build, put Binaryen's `wasm-opt` on PATH. You can also set `BINARYEN_WASM_OPT` to the absolute path of Binaryen's JavaScript CLI.
+| Action | Touch | Mouse or keyboard |
+| --- | --- | --- |
+| Adjust a dial | Swipe sideways. Tap its value for exact entry. | Drag vertically or use the wheel. Use arrows on a focused dial, Shift for smaller changes, and double-click to reset. |
+| Scroll an editor | Swipe vertically, including over a dial, or use the strip on the right. | Use the wheel or scrollbar. An active piano roll uses the wheel to scroll pitches. |
+| Draw on a waveform or curve | Tap **Edit graph** to enable drawing. Tap **Finish editing** to return to scrolling. | Draw directly on the graph. |
 
-The [GitHub Pages build](https://brn-dev.github.io/hummingbird-synth/) publishes on pushes to `main`. GitHub Actions provides the project path at build time. The Pages version supports Link across browser tabs. Cross-device Link requires the optional WebSocket relay in the self-hosted build.
+## Design and shape a sound
 
-The local preview runs on localhost port 4173. Serve `dist/` over HTTPS for use from a phone, or build the nginx container with `docker compose up --build -d` after the npm build. The container serves the relay at `/sync`. If using a reverse proxy, forward WebSocket upgrades there.
+- **Oscillators and wavetables.** Open an oscillator’s edit button to draw or process its wavetable. Use the frame strip, harmonics, formula bar, or morph tools to edit multiple frames. Import WAV tables from the oscillator’s sound menu or turn an audio recording into a table in the editor. Tap the oscillator display to switch between 2D and 3D. The display follows the edited table and the oscillator’s **WT Pos** control.
+- **Modulation.** Open **Modulation**, select a source, and tap **Assign**. Tap a highlighted dial, then adjust the depth in the inspector. Use **Cancel** when you finish. A route indicator opens its inspector, and the Modulation workspace includes the full matrix. In a drawn LFO, **Env** trigger mode plays the curve once and holds its final value.
+- **Quick Edit.** Pin a parameter from its pin button or context menu. **Edit pins** lets you add parameters and change their order, size, range, or grouping. Choose **Global** for a reusable board or **Patch** for pins tied to a saved preset.
+- **Effects.** Open the **Effects** workspace or choose **Effects rack** in a panel. Pick **Main**, **Bus 1**, or **Bus 2**, then use **Add an effect** or choose a **Rack preset**. Tap the effect’s name to edit it. Use **Routing** to check where a source and its sends go.
 
-On Chrome for Android, install the production build from the browser menu. Give the first visit time to complete asset caching. The service worker precaches a single release for offline use. Close all open Hummingbird tabs and app windows to activate a waiting offline release. GitHub Pages keeps recent releases' JavaScript, WASM and other bundled assets available for open tabs. If a section fails to load, its **Reload app** button saves the current synth session and requests the latest online build.
+## Build a drum groove
 
-## Architecture
+1. Open **Playback → Drum sequencer**. On handheld screens, **Drum sequencer** is also in the workspace menu.
+2. Pick a **Kit** and a **Length** of one, two, or four bars. Tap grid cells to add or remove hits. **Accent** makes hits stronger. Tap an instrument name to hear it. **Load groove** loads the kit’s example pattern and sets its BPM.
+3. Open **Kit sounds and levels** to change a lane’s sound and set its **Volume** or **Pitch**. **Use synthesized sounds** swaps in the kit’s synthesized set. You can also mix individual hits from different kits, including the **Atonal snares** group.
+4. Tap **Play** to start the beat. With **Drums on**, the loop follows the synth or arrangement transport. The pattern and lane settings are saved in this browser.
 
-- `web/src/App.svelte` selects the adaptive instrument or Classic. Both mount against the same `Synth`, `ParamBank` and AudioWorklet. The worklet processes audio off the main thread. The existing worker still runs wavetable generation, processing and analysis.
-- `web/src/ui/adaptive/` owns workspaces, pins, touch routing and panel composition. Workspace and pin metadata are versioned separately from DSP data. Pins use generated stable parameter keys and subscribe to the same bank as module controls. Depth pins reference a source and destination, independent of the order of matrix slots. Effect pins record the patch and effect-slot revision, so deleting and adding another effect in the same slot does not redirect an old pin.
-- The shell uses viewport dimensions and aspect ratio to select layout preferences. Navigating panels does not create an audio context or reset patch, transport, LFO selection, or engine state. Resizing can hide a panel. Returning to that viewport class restores its arrangement.
-- `crates/engine/src/lfo.rs` adds terminal-point holding for normal drawn one-shot curves. The Rust/WASM protocol, generated parameter schema, AudioWorklet, and standard preset format retain upstream compatibility. Link, oversampling and the upstream CPU guard remain available.
+Pitch goes from −12 to +12 semitones. Sounds with a clear pitch show their approximate reference note in the sample name. The picker shows the resulting note, so **A1** at **+3 st** becomes **C2**. Tuning also changes the length of the hit. **Preview** uses the lane’s current settings. See [drum sound design](drum-synthesis.md) and [sample credits](https://brn-dev.github.io/hummingbird-synth/drums/credits.html).
 
-## Feature parity and known gaps
+## Edit notes and arrange tracks
 
-| Area | Hummingbird status |
-|---|---|
-| Oscillators, sub/noise, filters, effects, advanced voice and tuning | Existing synthesizer modules are reachable through More, dedicated workspaces, or Classic. |
-| Modulation | Touch assignment, source and destination inspectors, matrix grouping and filters, depth pinning, drawn curve editing. Classic retains the original full matrix and drag targets. |
-| Performance | Multi-pointer keyboard with note ownership, touch cancellation, sustain, note and chord latch, scales, wheels, MIDI, macros, and a macro XY panel. |
-| Sequencing | Existing clip, arp, automation and MIDI tools plus touch modes, selection, zoom, velocity, copy, paste, duplicate and quantize. The drum grid has six sample lanes and one-, two-, and four-bar loops. |
-| Wavetables | Existing drawing, harmonics, formula, morph, import and export tools can run fullscreen or beside the oscillator. The optional 3D view is in the oscillator display. |
-| Presets | Library search, categories, tags, ratings, favorites, recently edited presets, preview, Save As, original portable format, and optional patch pins. |
-| Workspaces | Persistent layouts and explicit move and resize controls. There is no drag-based layout editor. Envelope and LFO panels share the active editor for their source family. |
-| Explain mode | Available in Classic. |
+Open the **Sequencer** workspace for the synth’s own clips, recording, automation, and MIDI file tools. Open **Playback → Arrangement** to place clips across up to eight synth tracks over 32 bars. Each arrangement clip can be up to eight bars. **Add track** adds an instrument track. Set its **Sound** from the preset picker or select **Use current sound** to capture your edited patch. Each track has its own level and mute.
 
-Mobile Web MIDI, operating-system audio interruption and installation prompts depend on the browser and device. Benchmarks on the Windows development host cannot establish latency, thermals or audio continuity on a physical foldable.
+| Edit | Touch | Mouse |
+| --- | --- | --- |
+| Create a clip | Tap an empty bar, then **New clip**. | Double-click an empty bar. |
+| Open a clip | Tap it, then **Edit notes**. | Double-click the clip. |
+| Move or resize a clip | Drag it along its track or pull its right edge. Use **Move clip** to place it on another track. | Drag it to another bar or track. Pull its right edge to resize it. |
+| Add a note | Use **Draw** and tap the grid. | Double-click an empty cell in **Select**, or click in **Draw**. |
+| Move or resize a note | Use **Select**, tap the note, then drag the body or an edge. | Drag the body to change time or pitch. Drag either edge to resize. Drag a box or Shift-click to select multiple notes. |
 
-## Verification
+On touchscreens, the piano roll opens in **Scroll** mode. In **Select**, swipe on the empty grid to scroll the editor. Use the piano roll’s up and down buttons to move the visible pitch range. In Arrangement, use **Undo** to step back through edits and tap a bar number to set the playback start. **Keys** plays the selected track while the arrangement is open.
 
-`npm run check` checks the shared Svelte and TypeScript code. `npm test` runs the Rust and upstream Vitest suites. `npm run test:mobile` runs the production Chromium checks using locally installed Chrome. Set `HB_BROWSER_CHANNEL=msedge` to use Edge or `HB_SHOTS` to save compact, expanded and desktop screenshots.
+The arrangement saves in this browser. Its **CPU** indicator estimates how much of the real-time audio budget the playing tracks and drums use. It turns yellow at high load or when the browser reports an audio dropout.
 
-The mobile suite checks all eight requested sizes from 320 × 640 through 1920 × 1080. It exercises full-screen editors, vertical scrolling without changing controls, pinning in both directions, cross-module modulation, simultaneous two-note touch and parameter editing, pointer cancellation, transport resizes with the same audio context and worklet, custom layout persistence, Classic switching, preset compatibility, custom WAV persistence, one-shot modulation and offline production use.
+## Save presets and workspaces
 
-`node tools/test-arrangement.mjs` checks the production arrangement on phone and foldable viewports, including two synth tracks sounding together, clip placement and offline restoration. `node tools/test-arrangement-review.mjs` covers editing, keyboard focus and saving with two tabs open. `node tools/test-arrangement-clock.mjs` exercises transport timing, Link and engine recovery.
+- **Presets.** Use the preset browser to search, preview, favorite, import, and export sounds. Loading a preset from the library preserves the current BPM. Use **Export** for presets in the birdsynth-compatible format. **Export with pins** adds the preset’s patch pins when there are pins to export.
+- **Workspaces.** Open **Layout** to change panel order, split proportions, and keyboard and dock preferences for each screen size. Use **Export workspaces** to take layouts and pin boards to another browser. **Layout → Classic UI** opens the desktop interface with the current sound and transport.
+- **Storage.** Presets, the last session, drum patterns, arrangements, and workspaces are kept by the browser for the site you use. Export presets and workspaces for a portable copy of those items.
 
-| Check | Result on the Windows development host |
-|---|---|
-| Optimized production frontend and Link relay | Built successfully with Rust 1.98.1, Node 26.15.0 and Binaryen 132 |
-| Svelte and TypeScript | 0 errors and 0 warnings |
-| Workspace Rust suite | 177 passed |
-| Upstream Vitest suite on Node 26 | 104 passed and 3 performance thresholds exceeded |
-| Production Chromium suite | All checks passed across the eight viewports |
-| Compose configuration | Validated with `docker compose config --quiet` |
+## Install and use offline
 
-The three timing cases exceeded their thresholds in both the upstream baseline at `461b1f1` and the optimized Hummingbird build. In these runs, the granular case used 13.0% and 14.2% of real time against a 12% target. The heavy patch used 28.3% and 30.3% against 20%. With full effects it used 33.0% and 36.0% against 30%. These measurements are from the same Windows host with Node 26 and Binaryen and do not estimate phone performance.
+On Chrome for Android, install Hummingbird from the browser menu while online. Leave it open long enough to download the app and bundled sounds before trying it offline.
 
-## Physical-device checklist
+Close all open Hummingbird tabs and app windows to activate a waiting offline release. If an editor shows **Reload app**, that button saves the synth session and requests the latest online build.
 
-1. On a Galaxy Z Fold, open the HTTPS build on the cover screen. Enable audio, load a factory patch, assign LFO 1 to an oscillator warp and filter cutoff, and pin both controls.
-2. In Performance, hold two notes with one hand and turn a pinned control with the other. Test latch, sustain, panic, gesture cancellation, notification shade and app switching. Check for stuck notes.
-3. Loop a clip. Fold, unfold, rotate and switch to split screen. Listen for interruptions and confirm the transport, current patch, modulation source and saved panel placements. Record OS suspensions separately from viewport changes.
-4. On the unfolded screen, edit a wavetable or LFO beside its destination. Use a patch with all oscillators, unison, FM, filters and effects. Observe the CPU guard and listen for glitches for several minutes.
-5. Install from Chrome, exit every client, switch to airplane mode and launch the installed app. Load a factory preset and an imported WAV, save a new preset, then relaunch and check both.
-
-Chromium emulation is the extent of the device verification in this checkout.
+See [Link](sync.md) for playing in step across browser tabs and [Development and self-hosting](development.md) for running your own copy.

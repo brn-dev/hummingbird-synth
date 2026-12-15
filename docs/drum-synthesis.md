@@ -1,6 +1,6 @@
 # Synthesizing Hummingbird’s drum hits
 
-The five genre kits can each switch to a fully synthesized set in **Drum sequencer → Kit sounds and levels → Use synthesized sounds**. The switch keeps the pattern, tempo, and lane volumes. Individual lanes can mix synthesized hits with any of the other bundled sounds.
+Open **Playback → Drum sequencer → Kit sounds and levels → Use synthesized sounds** in [Hummingbird Synth](https://brn-dev.github.io/hummingbird-synth/). Each of the five genre kits has a synthesized set. The switch keeps the pattern, tempo, and lane volumes. Individual lanes can mix synthesized hits with other bundled sounds. See [the user guide](hummingbird.md#build-a-drum-groove) for editing a pattern and [sample credits](https://brn-dev.github.io/hummingbird-synth/drums/credits.html) for sound sources and licenses.
 
 ## What the references tell us
 
@@ -51,7 +51,7 @@ The expansion also adds five kicks, two claps, three hats, and two percussion hi
 
 The synthwave expansion uses a separate dry hit, a compressed stereo room, and a delayed band-limited noise layer. Each has its own envelope. A fast wet fade gives the gated hits a clear cutoff. The chamber variant gives the room and noise a longer fade. The Warm 80s Punch kick leaves this space to the snare, Deep 80s Kick has a longer low body, and Gated 80s Kick sends its upper frequencies into a short room. These choices follow the pitched-down body and gated-style processing in [Attack Magazine’s synthwave breakdown](https://www.attackmagazine.com/technique/beat-dissected/synthwave-drums/) and the separate room, chamber, and nonlinear sends in [Sweetwater’s synthwave walkthrough](https://www.sweetwater.com/insync/atmospheric-virtual-instruments-catching-the-synthwave/).
 
-Measurements on the openly downloadable [Audizer Gated ’84 pack](https://audizer.com/free-drum-kits/gated-84/) gave low-band kick peaks of 51–55 Hz and gated snare body peaks of 180–201 Hz. Around 84–86% of the two gated snares’ energy was above 1.2 kHz. Their later noise was much more prominent than the dry hit. Every sound shipped here uses the app’s own waveform renderer.
+Measurements on the openly downloadable [Audizer Gated ’84 pack](https://audizer.com/free-drum-kits/gated-84/) gave low-band kick peaks of 51–55 Hz and gated snare body peaks of 180–201 Hz. Around 84–86% of the two gated snares’ energy was above 1.2 kHz. Their later noise was much more prominent than the dry hit. The Hummingbird variants in this comparison use the app’s own waveform renderer.
 
 | Snare | Tail level at 180–260 ms | Time to 95% of the energy | Room and noise envelope |
 | --- | --- | --- | --- |

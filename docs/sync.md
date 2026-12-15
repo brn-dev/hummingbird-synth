@@ -1,16 +1,29 @@
-# Link: playing several birdsynths in step
+# Link across Hummingbird Synth sessions
 
-Link shares one transport among birdsynths: whether it's playing, the tempo,
-and which beat falls when. So clips, arpeggios and tempo-synced LFOs line up
-across them. Any of them can press play or stop, or turn the tempo knob, and
-every one of them changes at the same moment.
+**[Open Hummingbird Synth](https://brn-dev.github.io/hummingbird-synth/)**
 
-- **Tabs** of one browser link by themselves, over a BroadcastChannel.
-- **Computers** on the same network link with **Network** on. The site's link
-  service introduces them, and then they talk directly over WebRTC. Computers
-  giving the same **group code** link from any network.
+Link shares play and stop, BPM, and beat position. Each instance plays its own
+sounds and patterns against that clock, so clips, arpeggios, and tempo-synced
+LFOs can line up.
 
-Link is off until it's switched on, and so is Network, in each browser.
+## Link browser tabs
+
+1. Open Hummingbird Synth at the same site in two tabs of the same browser profile.
+2. Enable audio in both tabs. Open **Global** from the panel’s module menu, or from **More** on desktop.
+3. Switch on **Link** in the **LINK** section. Start or stop playback, or change the tempo in either tab.
+
+The GitHub Pages build uses this tab-to-tab connection.
+
+## Link devices on a self-hosted build
+
+Open the same [self-hosted Hummingbird site](development.md#self-host-with-docker)
+on each device. In **Global**, turn on both **Link** and **Network**. Devices can
+join by network address or use a matching **Group code**. Use **Nudge** by ear
+if a device sounds early or late, for example when it uses Bluetooth audio.
+
+The network option needs the WebSocket relay at `/sync`. The relay introduces
+peers for direct WebRTC connections and carries their timing messages when a
+direct connection is unavailable.
 
 ## The pieces
 
@@ -85,17 +98,15 @@ report (Bluetooth speakers).
 
 ## The network
 
-**The link service** is at `/sync` on the site: a WebSocket (and
-`/sync/health`). In production it runs beside nginx in the site's container,
-started by `deploy/40-link-service.sh`, with nginx forwarding `/sync` to
-`127.0.0.1:8002`. In development, the Vite dev and preview servers host it.
+The WebSocket relay listens at `/sync` and exposes `/sync/health`. In the
+self-hosted container, `deploy/40-link-service.sh` starts the relay beside
+nginx, which forwards `/sync` to `127.0.0.1:8002`. Vite hosts the relay in dev
+and preview.
 
 **Introductions.**
 - Instances from the same address see each other: the IPv4 address, or the
   IPv6 /64. nginx passes it on as `X-Forwarded-For`, taking it from the
-  proxy in front when that's on a private address (the Cloudflare tunnel, or
-  the HTTPS proxy of a self-hosted copy). `CF-Connecting-IP` isn't read: any
-  visitor could send it.
+  configured HTTPS proxy when it connects from a trusted private address.
 - Private and loopback addresses count as one local network.
 - A group code puts together everyone who gives it, from any network.
 
@@ -122,7 +133,7 @@ started by `deploy/40-link-service.sh`, with nginx forwarding `/sync` to
 - What's dropped as late is sent again anyway: heartbeats carry the timeline,
   and requests are retried.
 
-## Gates
+## Verify Link
 
 Automated (`npm test`):
 
@@ -137,22 +148,12 @@ Automated (`npm test`):
 | Service: grouping by network (IPv4, IPv6 /64, private), group codes, passing messages only within a group, one connection per id, full groups, flood limit, Origin check, health | `tests/relay.test.ts` |
 | Through the service end to end, with clocks 5 s apart: offsets within 2 ms, and one beat within 2 ms | `tests/net.test.ts` |
 
-In the browser pane:
-- `http://localhost:5173` and `http://[::1]:5173` are different origins, so
-  they share no BroadcastChannel or storage and can only link over the network.
-- With Link and Network on in both, each lists the other as `direct`, with a
-  round trip under 1 ms and an offset under 0.3 ms.
-- Play and tempo from either side reach both.
-- Reloading the keeper hands over within 350 ms, and the beat at a fixed
-  moment moves less than 0.05 ms.
-- `__synth.link.corrections().log` shows re-anchors, and should be quiet after
-  startup.
-
-Two computers (after a deploy):
-- With Link and Network on at https://birdsynth.abusing.technology on each,
-  each lists the other as `direct`.
-- Played together, the clips' notes land together by ear.
-- Nudge whichever one is late on Bluetooth.
+Run `node tools/test-arrangement-clock.mjs` after building to exercise the
+arrangement’s shared downbeat and transport. To check a deployed build, enable
+Link in two tabs, start from either, and change the tempo. Reload one tab
+during playback and check that it rejoins at the shared position. For a
+self-hosted network check, enable **Network** on two devices and check the
+peer list for a direct or relayed connection.
 
 ## Limits
 

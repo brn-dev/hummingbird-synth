@@ -1,6 +1,6 @@
-# birdsynth: a Serum 2–style wavetable synth (browser app, Rust→WASM engine, explainer layer)
+# Upstream birdsynth design and benchmark archive
 
-**Status:** P0–P8 finished 2026-09-28; every gate passes. The synth is public at https://birdsynth.abusing.technology (the VM's :8001, through the Cloudflare tunnel).
+This document records the original birdsynth implementation plan, upstream deployment, and its measurements. Phases P0–P8 were completed upstream on September 28, 2026. For Hummingbird’s current controls and deployment, see the [user guide](hummingbird.md) and [development guide](development.md).
 
 P1 measurements: pitch within ±0.5 cent C0–C8 at 44.1/48/96 kHz; saw aliasing ≤ −60 dBc (20 Hz–12 kHz fundamentals, audible band); worst centroid step 0.88% over a 2-octave glide (audible band); SIMD = scalar bit for bit; filters within ±0.3 dB of analytic; 16 voices × 16 unison = 2.9% of real time in Node (scalar 4.5%).
 
